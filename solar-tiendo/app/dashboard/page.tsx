@@ -8,7 +8,7 @@ import { getItemsForProject, getZones, getProgress, getGanttDates, getQtyLogs, g
 import type { QtyLog } from '@/lib/queries'
 import { QtyReport, buildQtyRows } from '@/components/Qty'
 import { computeProjectStatus } from '@/lib/status'
-import { statusText, RecoveryPlan } from '@/components/ProjectStatus'
+import { statusText, LateItems, RecoveryPlan } from '@/components/ProjectStatus'
 
 const TABS = [
   { path:'/dashboard', icon:'ti-layout-dashboard', label:'Tổng quan' },
@@ -148,6 +148,7 @@ export default function DashboardPage() {
               <div style={{ fontSize:10, color:'#fbbf24', marginTop:2 }}>{pStatus.summary}</div>}
           </div>
         )}
+        <LateItems status={pStatus} />
         <RecoveryPlan status={pStatus} />
 
         {/* KPI Grid */}

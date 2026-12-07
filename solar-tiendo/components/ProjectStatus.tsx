@@ -30,6 +30,46 @@ export function StatusField({ status, light }: { status: ProjectStatus; light?: 
   )
 }
 
+// Bảng "Hạng mục trễ" — hiện khi có ≥ 1 hạng mục dự kiến xong sau HT kế hoạch
+export function LateItems({ status, light }: { status: ProjectStatus; light?: boolean }) {
+  if (!status.late || status.late.length === 0) return null
+  const bd = light ? '#ddd' : '#ffffff10'
+  const txt = light ? '#222' : '#c8d8f0', sub = light ? '#666' : '#8899bb', red = light ? '#c62828' : '#FF8888'
+  const cols = '26px 2fr 46px 56px 64px 52px 1.4fr'
+  return (
+    <div style={{ marginBottom: 14, pageBreakInside: 'avoid' as any }}>
+      <div style={{ fontSize: 12, fontWeight: 700, color: light ? '#e65100' : '#fbbf24', marginBottom: 6 }}>
+        ⏰ Hạng mục trễ ({status.late.length})
+      </div>
+      <div style={{ borderRadius: 8, border: `1px solid ${bd}`, overflowX: 'auto', WebkitOverflowScrolling: 'touch' as any }}>
+        <div style={{ minWidth: 540 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 4, padding: '6px 10px',
+            background: light ? '#f0f0f0' : '#1a2d5a', fontSize: 9, fontWeight: 600, color: sub }}>
+            <span>#</span><span>Hạng mục</span><span style={{ textAlign: 'center' }}>Đã làm</span>
+            <span style={{ textAlign: 'center' }}>HT KH</span><span style={{ textAlign: 'center' }}>Dự kiến xong</span>
+            <span style={{ textAlign: 'center' }}>Trễ</span><span>Lý do</span>
+          </div>
+          {status.late.map((r, i) => (
+            <div key={r.item.id} style={{ display: 'grid', gridTemplateColumns: cols, gap: 4, padding: '6px 10px',
+              alignItems: 'start', borderTop: `1px solid ${bd}`, background: i % 2 === 0 ? (light ? '#fafafa' : '#ffffff06') : 'transparent' }}>
+              <span style={{ fontSize: 10, fontWeight: 700, color: sub }}>{r.item.no ?? r.item.stt}</span>
+              <span style={{ fontSize: 11, color: txt, lineHeight: 1.4 }}>{r.item.name}</span>
+              <span style={{ fontSize: 10, fontFamily: 'monospace', textAlign: 'center', color: txt }}>{Math.round(r.pct * 100)}%</span>
+              <span style={{ fontSize: 10, textAlign: 'center', color: light ? '#1565c0' : '#60a5fa' }}>{fmtS(r.planEnd)}</span>
+              <span style={{ fontSize: 10, textAlign: 'center', color: red }}>{fmtS(r.forecastEnd)}</span>
+              <span style={{ fontSize: 10, textAlign: 'center', fontWeight: 700, color: red }}>{r.days} ngày</span>
+              <span style={{ fontSize: 10, color: sub, lineHeight: 1.4 }}>{r.reason}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div style={{ fontSize: 9, color: sub, marginTop: 4 }}>
+        Dự kiến xong tính theo % đã làm và năng suất kế hoạch; số ngày trễ so với ngày hoàn thành kế hoạch của từng hạng mục.
+      </div>
+    </div>
+  )
+}
+
 const LV: Record<string, { l: string; c: string }> = {
   ok:       { l: '✅ Kịp',        c: '#4ade80' },
   push:     { l: '⚠️ Cần tăng tốc', c: '#fbbf24' },

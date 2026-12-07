@@ -10,7 +10,7 @@ import type { QtyLog } from '@/lib/queries'
 import { QtyReport, buildQtyRows } from '@/components/Qty'
 import OrderReport from '@/components/OrderReport'
 import { computeProjectStatus } from '@/lib/status'
-import { statusText, RecoveryPlan } from '@/components/ProjectStatus'
+import { statusText, LateItems, RecoveryPlan } from '@/components/ProjectStatus'
 import { orderInfo } from '@/lib/order'
 
 const TABS = [
@@ -492,6 +492,7 @@ export default function ReportPage() {
             </div>
 
             {/* Khối lượng thi công: năng suất, dự báo ngày xong, cảnh báo trễ */}
+            <LateItems status={pStatus} light={printMode} />
             <RecoveryPlan status={pStatus} light={printMode} />
             <QtyReport rows={buildQtyRows(items as any[], qtyLogs, ganttMap as any, subById)} light={printMode} />
 

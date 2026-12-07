@@ -6,7 +6,7 @@ import { itemPct, zonePct, totalPct, fp, statusOf, elapsedDays, getProjectDates 
 import type { Item, Progress, Zone, GanttDate, Project } from '@/lib/supabase'
 import { getZones, numberItems } from '@/lib/queries'
 import { computeProjectStatus } from '@/lib/status'
-import { StatusField, RecoveryPlan } from '@/components/ProjectStatus'
+import { StatusField, LateItems, RecoveryPlan } from '@/components/ProjectStatus'
 
 export default function PublicViewPage() {
   const [project,     setProject]     = useState<Project | null>(null)
@@ -261,6 +261,7 @@ export default function PublicViewPage() {
           </div>
         </div>
 
+        <LateItems status={pStatus} />
         <RecoveryPlan status={pStatus} />
 
         {/* KPI 4 khu vực */}

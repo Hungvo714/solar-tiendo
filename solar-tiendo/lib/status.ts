@@ -29,12 +29,19 @@ export type RecoveryRow = {
   note: string
 }
 
+export type LateRow = {
+  item: any; pct: number; planStart: string; planEnd: string; forecastEnd: string
+  days: number                  // số ngày trễ so với HT kế hoạch
+  reason: string
+}
+
 export type ProjectStatus = {
   state: 'none' | 'done' | 'on' | 'late'
   planEnd: string | null
   forecastEnd: string | null
   delayDays: number
-  lateItems: number             // số mục đang trễ so với KH nhưng chưa ảnh hưởng COD
+  lateItems: number             // số mục đang trễ so với KH
+  late: LateRow[]               // danh sách hạng mục trễ (dự kiến xong sau HT kế hoạch)
   recovery: RecoveryRow[]
   feasible: boolean | null
   summary: string
@@ -75,7 +82,7 @@ export function computeProjectStatus(items: any[], progressMap: Record<string, a
   const cod = items.find(it => it.stt === 55)
   let planEnd: string | null = cod ? (ganttMap[cod.id]?.plan_end ?? null) : null
   if (!planEnd) for (const it of items) { const pe = info[it.id].pe; if (pe && (!planEnd || pe > planEnd)) planEnd = pe }
-  if (!planEnd) return { state: 'none', planEnd: null, forecastEnd: null, delayDays: 0, lateItems: 0, recovery: [], feasible: null, summary: '' }
+  if (!planEnd) return { state: 'none', planEnd: null, forecastEnd: null, delayDays: 0, lateItems: 0, late: [], recovery: [], feasible: null, summary: '' }
 
   const inScope = (id: string) => !info[id].skip && info[id].pe! <= planEnd!
 
@@ -131,15 +138,29 @@ export function computeProjectStatus(items: any[], progressMap: Record<string, a
   const forecastEnd = endOf(fe)
   const delayDays = Math.max(0, diffDays(planEnd, forecastEnd))
   const allDone = items.every(it => info[it.id].skip || info[it.id].done)
-  const lateItems = items.filter(it => inScope(it.id) && !info[it.id].done && fe[it.id] && fe[it.id] > info[it.id].pe!).length
+  // Hạng mục trễ: chưa xong và dự kiến xong sau HT kế hoạch
+  const late: LateRow[] = []
+  for (const it of items) {
+    const f = info[it.id], g = ganttMap[it.id] ?? {}
+    if (f.skip || f.done || !fe[it.id] || fe[it.id] <= f.pe!) continue
+    const started = f.pct > 0 || !!g.actual_start
+    let reason: string
+    if (f.isA) reason = f.ordered ? 'Đã đặt hàng, chưa có hàng' : `Chưa đặt hàng (KH đặt ${fmtS(f.ps!)})`
+    else if (started) reason = f.pe! < today ? 'Quá hạn hoàn thành' : 'Đang làm chậm so với kế hoạch'
+    else if (f.ps! < today) reason = `Chưa bắt đầu (KH bắt đầu ${fmtS(f.ps!)})`
+    else reason = 'Bị dời do hạng mục trước chậm'
+    late.push({ item: it, pct: f.pct, planStart: f.ps!, planEnd: f.pe!, forecastEnd: fe[it.id], days: diffDays(f.pe!, fe[it.id]), reason })
+  }
+  late.sort((a, b) => b.days - a.days || a.planEnd.localeCompare(b.planEnd))
+  const lateItems = late.length
 
   if (allDone) {
     const codEnd = cod ? (ganttMap[cod.id]?.actual_end ?? null) : null
     return { state: 'done', planEnd, forecastEnd: codEnd ?? forecastEnd, delayDays: codEnd ? Math.max(0, diffDays(planEnd, codEnd)) : 0,
-             lateItems: 0, recovery: [], feasible: null, summary: 'Dự án đã hoàn thành' }
+             lateItems: 0, late: [], recovery: [], feasible: null, summary: 'Dự án đã hoàn thành' }
   }
   if (delayDays === 0) {
-    return { state: 'on', planEnd, forecastEnd: planEnd, delayDays: 0, lateItems, recovery: [], feasible: true,
+    return { state: 'on', planEnd, forecastEnd: planEnd, delayDays: 0, lateItems, late, recovery: [], feasible: true,
              summary: lateItems ? `${lateItems} hạng mục chậm so với kế hoạch nhưng chưa ảnh hưởng ngày hoàn thành` : '' }
   }
 
@@ -220,7 +241,8 @@ export function computeProjectStatus(items: any[], progressMap: Record<string, a
   const summary = feasible
     ? `Có thể bắt kịp tiến độ hoàn thành ${fmt(planEnd)} nếu các hạng mục dưới đây xong đúng hạn (tăng tốc khoảng ×${kmin!.toFixed(1)})`
     : `Khó bắt kịp tiến độ — dù tăng tốc tối đa ×1.5 vẫn trễ khoảng ${bestDelay} ngày (dự kiến ${fmt(bestEnd)}); nếu giữ tốc độ hiện tại: ${fmt(forecastEnd)}`
-  return { state: 'late', planEnd, forecastEnd, delayDays, lateItems, recovery: rows, feasible, summary }
+  return { state: 'late', planEnd, forecastEnd, delayDays, lateItems, late, recovery: rows, feasible, summary }
 }
 
+function fmtS(d: string) { const [, m, dd] = d.split('-'); return `${dd}/${m}` }
 function fmt(d: string) { const [y, m, dd] = d.split('-'); return `${dd}/${m}/${y}` }
