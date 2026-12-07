@@ -17,7 +17,10 @@ export function orderInfo(item: any, progressMap: Record<string, any>, ganttMap:
   const steps = item.steps ?? []
   const orderStep = steps.find((s: any) => s.name === 'Đặt hàng') ?? steps[0] ?? null
   const p = orderStep ? progressMap[orderStep.id] : null
-  const ordered = !!(p?.is_done || p?.is_na) || !!g.actual_start
+  // Đã nhập hàng tại dự án (bước cuối / ngày nhập hàng thực tế) → coi như đã đặt, không cảnh báo trễ đặt hàng
+  const last = steps[steps.length - 1]
+  const received = !!g.actual_end || !!(last && progressMap[last.id]?.is_done)
+  const ordered = !!(p?.is_done || p?.is_na) || !!g.actual_start || received
   const planOrder = g.plan_start ?? null
   const late = !ordered && !!planOrder && planOrder <= today
   return { orderStep, ordered, planOrder, planArrive: g.plan_end ?? null, late, lateDays: late ? diffDays(planOrder!, today) : 0 }

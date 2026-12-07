@@ -39,3 +39,7 @@
 --   Thi công nhập lại "Ngày đặt hàng (KH)" + "Ngày cần hàng tại dự án".
 -- migration purchase_delivery_pick_date: tick Giao hàng → chọn thẳng NGÀY HÀNG TỚI dự án (purchase_steps.eta_date),
 --   không dùng số ngày vận chuyển nữa; purchase_set(pid, item, kind, done, p_eta date).
+-- migration purchase_received_fixes (07/12 15:20):
+--   trigger progress_material_received: tick "Kiểm tra & nhập hàng" → gantt actual_end (nếu trống) để mua hàng biết đã nhập hàng;
+--   điền bù actual_end cho vật tư đã tick bước 6; khôi phục 2 vật tư Đắk Lắk-1 (giàn giáo, gia cường) đã nhập hàng
+--   nhưng bên mua hàng chưa tick → bị đồng bộ bỏ tick bước 1–5 (ghi bù Lập DS / Đặt hàng / Giao hàng theo ngày nhập hàng).
