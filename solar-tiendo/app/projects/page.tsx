@@ -263,7 +263,7 @@ export default function ProjectsPage() {
     try {
       const json = await membersApi({ action: 'add', projectId: pid, email, role: newRole, purchaseRole: newPRole })
       if (!json) return
-      if (json.status === 'added') alert(`✅ Đã thêm ${email} vào dự án${json.emailed ? ' và gửi email báo' : ' (gửi email báo không thành công)'}.`)
+      if (json.status === 'added') alert(`✅ Đã thêm ${email} vào dự án${json.emailed ? ' và gửi email báo' : ' (gửi email báo không thành công)'}.` + (json.mailError ? `\n\nLý do: ${json.mailError}` : ''))
       else if (json.emailed) alert(`✉️ Đã gửi lời mời tới ${email}. Người nhận bấm link trong email để đặt mật khẩu và vào dự án.`)
       else setInviteLink({ email, link: json.link })
       setNewEmail(''); setNewPass(''); setNewRole('editor'); setNewPRole('none')

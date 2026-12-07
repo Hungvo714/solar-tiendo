@@ -73,7 +73,7 @@ export async function POST(req: Request) {
       const link = `${origin}/projects`
       const emailed = await trySend(email, `Bạn được thêm vào dự án ${proj?.name ?? ''}`,
         mail(`Bạn được thêm vào dự án`, proj?.name, inviter, perms, link, 'Mở dự án'))
-      return NextResponse.json({ status: 'added', emailed })
+      return NextResponse.json({ status: 'added', emailed, mailError: emailed ? null : lastMailError })
     }
 
     // Chưa có tài khoản → tạo lời mời
@@ -89,7 +89,7 @@ export async function POST(req: Request) {
     const link = gl.properties.action_link
     const emailed = await trySend(email, `Lời mời tham gia dự án ${proj?.name ?? ''} — Solar Tiến Độ`,
       mail('Bạn được mời tham gia dự án', proj?.name, inviter, perms, link, 'Nhận lời mời & đặt mật khẩu'))
-    return NextResponse.json({ status: 'invited', emailed, link })
+    return NextResponse.json({ status: 'invited', emailed, link, mailError: emailed ? null : lastMailError })
   }
 
   if (action === 'resend') {
@@ -110,15 +110,17 @@ export async function POST(req: Request) {
     const link = gl.properties.action_link
     const emailed = await trySend(u.user.email, `Lời mời tham gia dự án ${proj?.name ?? ''} — Solar Tiến Độ`,
       mail('Bạn được mời tham gia dự án', proj?.name, inviter, perms, link, 'Nhận lời mời & đặt mật khẩu'))
-    return NextResponse.json({ status: 'invited', emailed, link })
+    return NextResponse.json({ status: 'invited', emailed, link, mailError: emailed ? null : lastMailError })
   }
 
   return err('Thao tác không hợp lệ')
 }
 
+// Trả về true nếu gửi được, ngược lại trả về chuỗi lý do (để hiện cho admin)
+let lastMailError = ''
 async function trySend(to: string, subject: string, html: string) {
   try { await sendEmail(subject, html, undefined, [to]); return true }
-  catch (e) { console.error('[members] gửi email lỗi:', e); return false }
+  catch (e: any) { lastMailError = String(e?.message ?? e).slice(0, 300); console.error('[members] gửi email lỗi:', e); return false }
 }
 
 function mail(title: string, project: string | undefined, inviter: string, perms: string, link: string, cta: string) {
