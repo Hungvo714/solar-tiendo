@@ -27,3 +27,5 @@
 --   set_purchase_sync(pid, on): chỉ admin dự án / admin chính; bật → đồng bộ toàn bộ vật tư
 --   purchase_summary(pid): tóm tắt cho bên thi công (không ghi chú / NCC) để cảnh báo trễ
 -- Đắk Lắk-1, Đắk Lắk-2: purchase_sync = false (anh Hưng tự bật sau khi kiểm tra)
+-- Bảo mật: thu hồi quyền gọi trực tiếp các hàm nội bộ (purchase_sync_item, material_sync_steps, các hàm trigger);
+-- các RPC mua hàng không cho tài khoản chưa đăng nhập (anon) gọi.
