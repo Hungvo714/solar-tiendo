@@ -109,7 +109,12 @@ export function computeProjectStatus(items: any[], progressMap: Record<string, a
         if (!depMin || e > depMin) depMin = e
       }
       if (f.isA) {
-        if (f.ordered) { fs[id] = g.actual_start ?? f.ps!; fe[id] = maxD(f.pe, today)! }
+        if (f.ordered) {
+          // Đã đặt: dự kiến có hàng = ngày đặt thực tế + (gia công + vận chuyển), không sớm hơn KH, không trước hôm nay
+          fs[id] = g.actual_start ?? f.ps!
+          const eta = g.actual_start && it.order_days != null ? addDays(g.actual_start, it.order_days) : undefined
+          fe[id] = maxD(f.pe, today, eta)!
+        }
         else { const o = maxD(f.ps, today)!; fs[id] = o; fe[id] = addDays(o, (it.order_days ?? f.dur - 1)) }
         return
       }

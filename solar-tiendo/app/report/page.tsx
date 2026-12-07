@@ -12,6 +12,7 @@ import { QtyReport, buildQtyRows, qtyItemForecast } from '@/components/Qty'
 import OrderReport from '@/components/OrderReport'
 import { computeProjectStatus } from '@/lib/status'
 import { statusText, LateItems, RecoveryPlan } from '@/components/ProjectStatus'
+import PurchaseAlerts, { usePurchaseAlerts } from '@/components/PurchaseAlerts'
 import { orderInfo } from '@/lib/order'
 
 const TABS = [
@@ -73,6 +74,7 @@ export default function ReportPage() {
     load()
   }, [])
 
+  const purchaseAlerts = usePurchaseAlerts(projectId, !!(project as any)?.purchase_sync, items as any[], ganttMap as any, deps)
   function navigate(path: string) { window.location.href = `${path}?project=${projectId}` }
 
   function getSchedStatus(item: Item) {
@@ -495,6 +497,7 @@ export default function ReportPage() {
             </div>
 
             {/* Khối lượng thi công: năng suất, dự báo ngày xong, cảnh báo trễ */}
+            <PurchaseAlerts alerts={purchaseAlerts} light={printMode} />
             <LateItems status={pStatus} light={printMode} />
             <RecoveryPlan status={pStatus} light={printMode} />
             <QtyReport rows={buildQtyRows(items as any[], qtyLogs, ganttMap as any, subById)} light={printMode} />

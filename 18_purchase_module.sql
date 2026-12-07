@@ -17,3 +17,13 @@
 --     trigger purchase_steps_guard: không cho xoá / đổi loại bước mốc; tự điền ngày hoàn thành; ghi purchase_log
 --   purchase_apply_template(pid, item, 'full' | 'retail' | 'credit')
 --   RLS: đọc is_purchase_member, ghi is_purchase_editor
+
+-- Đợt 3 — migration purchase_sync:
+--   material_sync_steps(item): 2 bước đầu của vật tư bên thi công (Đặt hàng, Giao hàng)
+--   purchase_sync_item(pid, item): khi projects.purchase_sync = true → progress Đặt hàng = Mốc đặt hàng,
+--     Giao hàng = Giao hàng (mua hàng); gantt actual_start = ngày hoàn thành Mốc đặt hàng
+--   trigger purchase_steps_sync (sau mọi thay đổi purchase_steps)
+--   trigger progress_purchase_lock: khi bật đồng bộ, thi công không tick / N/A được 2 bước này
+--   set_purchase_sync(pid, on): chỉ admin dự án / admin chính; bật → đồng bộ toàn bộ vật tư
+--   purchase_summary(pid): tóm tắt cho bên thi công (không ghi chú / NCC) để cảnh báo trễ
+-- Đắk Lắk-1, Đắk Lắk-2: purchase_sync = false (anh Hưng tự bật sau khi kiểm tra)

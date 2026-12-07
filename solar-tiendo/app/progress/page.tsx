@@ -11,6 +11,7 @@ import { QtyStepPanel, QtyConfig, isQtyStep, MatGroup } from '@/components/Qty'
 import { orderInfo, lateOrderLabel } from '@/lib/order'
 import MaterialsExcel from '@/components/MaterialsExcel'
 import ClearDataModal from '@/components/ClearDataModal'
+import PurchaseAlerts, { usePurchaseAlerts } from '@/components/PurchaseAlerts'
 import { addDays, diffDays, fmtVN, earliestPlanStart, requiredArrival, cascadePlan, actualWarnings } from '@/lib/schedule'
 import type { Dep, PlanChange, StartReason } from '@/lib/schedule'
 
@@ -232,6 +233,7 @@ export default function ProgressPage() {
           const vt = byId[d.depends_on_item_id]
           if (!vt || vt.group_type !== 'A' || itemPct(vt, progressMap) >= 1) continue
           for (const vs of (vt.steps ?? [])) {
+            if (syncLocked(vt, vs.id)) continue          // Đặt hàng / Giao hàng theo Mua hàng
             if (!progressMap[vs.id]?.is_done) {
               setProgressMap(prev => ({
                 ...prev,
@@ -248,6 +250,12 @@ export default function ProgressPage() {
       }
     }
   }
+
+  // Dự án BẬT đồng bộ mua hàng → 2 bước đầu của vật tư (Đặt hàng, Giao hàng) tự cập nhật, thi công không tick
+  const purchaseSync = !!(project as any)?.purchase_sync
+  const purchaseAlerts = usePurchaseAlerts(projectId, purchaseSync, items as any[], ganttMap as any, dependencies)
+  const syncLocked = (item: any, stepId: string) =>
+    purchaseSync && item?.group_type === 'A' && (item.steps ?? []).slice(0, 2).some((s: any) => s.id === stepId)
 
   async function toggleNA(stepId: string, isNa: boolean) {
     setProgressMap(prev => ({
@@ -570,14 +578,15 @@ export default function ProgressPage() {
                 const done = !!p?.is_done
                 const na   = !!p?.is_na
                 const isQty = isQtyStep(step)
-                const lock = isViewer || isQty               // bước đo khối lượng: tự tick theo lũy kế
+                const bySync = syncLocked(item, step.id)
+                const lock = isViewer || isQty || bySync     // bước đo khối lượng / theo Mua hàng: tự tick
                 return (
                   <div key={step.id}>
                   <div style={{ display:'flex', alignItems:'center', gap:8,
                     padding:'7px 9px', borderRadius:7,
                     background: done ? '#1a3a1a' : na ? '#ffffff05' : '#ffffff06' }}>
                     <div onClick={() => !lock && toggleStep(step.id, done, item)}
-                      title={isQty ? 'Tự đánh dấu khi đủ khối lượng' : undefined}
+                      title={isQty ? 'Tự đánh dấu khi đủ khối lượng' : bySync ? 'Tự cập nhật theo bộ phận Mua hàng' : undefined}
                       style={{ width:16, height:16, borderRadius:4, flexShrink:0,
                         cursor: lock ? 'not-allowed' : 'pointer',
                         opacity: lock ? 0.5 : 1,
@@ -591,6 +600,7 @@ export default function ProgressPage() {
                       color: na ? '#8899bb' : '#c0d0ef',
                       textDecoration: done || na ? 'line-through' : 'none' }}>
                       {step.name}
+                      {bySync && <span style={{ marginLeft:6, fontSize:9, color:'#34d399' }}>🔒 theo Mua hàng{done && p?.done_at ? ` · ${fmtVN(String(p.done_at).slice(0,10))}` : ''}</span>}
                       {isQty && !done && p?.progress_pct != null && (
                         <span style={{ marginLeft:6, fontSize:9.5, color:'#4ade80', fontFamily:'monospace' }}>
                           {Number(p.progress_pct).toFixed(1)}%
@@ -943,6 +953,7 @@ export default function ProgressPage() {
 
         {/* Items */}
         <div style={{ display:'flex', flexDirection:'column', gap:7 }}>
+          <PurchaseAlerts alerts={purchaseAlerts} />
           {showGroups ? (
             GROUPS
               .filter(group => filtered.some((it: any) => it.group_type === group.key))

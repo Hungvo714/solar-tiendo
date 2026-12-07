@@ -10,6 +10,7 @@ import type { QtyLog } from '@/lib/queries'
 import { QtyReport, buildQtyRows, qtyItemForecast } from '@/components/Qty'
 import { computeProjectStatus } from '@/lib/status'
 import { statusText, LateItems, RecoveryPlan } from '@/components/ProjectStatus'
+import PurchaseAlerts, { usePurchaseAlerts } from '@/components/PurchaseAlerts'
 
 const TABS = [
   { path:'/dashboard', icon:'ti-layout-dashboard', label:'Tổng quan' },
@@ -54,6 +55,8 @@ export default function DashboardPage() {
     }
     load()
   }, [])
+
+  const purchaseAlerts = usePurchaseAlerts(projectId, !!(project as any)?.purchase_sync, items as any[], ganttMap, deps)
 
   function navigate(path: string) {
     window.location.href = `${path}?project=${projectId}`
@@ -151,6 +154,7 @@ export default function DashboardPage() {
               <div style={{ fontSize:10, color:'#fbbf24', marginTop:2 }}>{pStatus.summary}</div>}
           </div>
         )}
+        <PurchaseAlerts alerts={purchaseAlerts} />
         <LateItems status={pStatus} />
         <RecoveryPlan status={pStatus} />
 

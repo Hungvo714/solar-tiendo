@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import BrandLogo from '@/components/BrandLogo'
 import MaterialsExcel from '@/components/MaterialsExcel'
 import { supabase } from '@/lib/supabase'
-import { getItemsForProject, getSubItems } from '@/lib/queries'
+import { getItemsForProject, getSubItems, getProgress } from '@/lib/queries'
 import { fmtVN, diffDays } from '@/lib/schedule'
 import { todayVN, fmtQty } from '@/lib/qty'
 import { purchaseInfo, PStep, PLead, TEMPLATES, STATE_COLOR, PurchaseInfo } from '@/lib/purchase'
@@ -26,6 +26,10 @@ export default function PurchasePage() {
   const [names, setNames] = useState<Record<string, string>>({})
   const [canEdit, setCanEdit] = useState(false)
   const [canThiCong, setCanThiCong] = useState(false)
+  const [canAdmin, setCanAdmin] = useState(false)
+  const [progress, setProgress] = useState<Record<string, any>>({})
+  const [showSync, setShowSync] = useState(false)
+  const [syncBusy, setSyncBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [filter, setFilter] = useState<'todo' | 'all' | 'done'>('todo')
@@ -38,12 +42,18 @@ export default function PurchasePage() {
     ;(async () => {
       const { data: ok } = await supabase.rpc('is_purchase_member', { pid: p })
       if (!ok) { window.location.href = '/projects'; return }
-      const [{ data: ed }, { data: tc }, { data: proj }] = await Promise.all([
+      const [{ data: ed }, { data: tc }, { data: proj }, { data: pa }, { data: sup }] = await Promise.all([
         supabase.rpc('is_purchase_editor', { pid: p }),
         supabase.rpc('is_project_member', { pid: p }),
         supabase.from('projects').select('*').eq('id', p).single(),
+        supabase.rpc('is_project_admin', { pid: p }),
+        supabase.rpc('is_super_admin'),
       ])
-      setCanEdit(!!ed); setCanThiCong(!!tc); setProject(proj)
+      setCanEdit(!!ed); setCanThiCong(!!tc); setProject(proj); setCanAdmin(!!pa || !!sup)
+      if (tc) {
+        const pr = await getProgress(p)
+        setProgress(Object.fromEntries((pr as any[]).map(x => [x.step_id, x])))
+      }
       await loadAll(p)
       setLoading(false)
     })()
@@ -77,6 +87,30 @@ export default function PurchasePage() {
   const infos = useMemo(() => Object.fromEntries(items.map(it =>
     [it.id, purchaseInfo(stepsOf(it.id), leads[it.id], gantt[it.id], today)])) as Record<string, PurchaseInfo>,
     [items, steps, leads, gantt])
+
+  // ---------- đồng bộ (admin) ----------
+  const compare = items.map(it => {
+    const st = (it.steps ?? []) as any[]
+    const f = infos[it.id]
+    const tcOrder = !!progress[st[0]?.id]?.is_done, tcDeliv = !!progress[st[1]?.id]?.is_done
+    return { it, tcOrder, tcDeliv, buyOrder: f.orderDone, buyDeliv: f.deliveryDone, hasSteps: stepsOf(it.id).length > 0,
+             diff: tcOrder !== f.orderDone || tcDeliv !== f.deliveryDone }
+  })
+  async function toggleSync(on: boolean) {
+    const nDiff = compare.filter(c => c.diff).length, nNo = compare.filter(c => !c.hasSteps).length
+    const msg = on
+      ? `BẬT đồng bộ mua hàng cho dự án này?\n\n• ${nDiff} vật tư đang KHÁC giữa thi công và mua hàng — bên thi công sẽ lấy theo mua hàng.\n• ${nNo} vật tư chưa có quy trình mua hàng → "Đặt hàng / Giao hàng" bên thi công sẽ thành CHƯA làm.\n\nBên thi công sẽ không tự tick được 2 bước này nữa.`
+      : 'TẮT đồng bộ? Bên thi công sẽ tự tick lại 2 bước Đặt hàng / Giao hàng như trước (giữ nguyên trạng thái hiện tại).'
+    if (!confirm(msg)) return
+    setSyncBusy(true)
+    const { error } = await supabase.rpc('set_purchase_sync', { pid, p_on: on })
+    setSyncBusy(false)
+    if (error) return alert('Lỗi: ' + error.message)
+    setProject((p: any) => ({ ...p, purchase_sync: on }))
+    const pr = await getProgress(pid)
+    setProgress(Object.fromEntries((pr as any[]).map(x => [x.step_id, x])))
+    loadAll()
+  }
 
   // ---------- thao tác ----------
   async function applyTpl(itemId: string, tpl: string) {
@@ -174,6 +208,41 @@ export default function PurchasePage() {
       </header>
 
       <main style={{ padding: 12, maxWidth: 960, margin: '0 auto' }}>
+        {canAdmin && (
+          <div style={{ background: C.card, border: `1px solid ${project?.purchase_sync ? C.acc + '66' : '#fbbf2455'}`, borderRadius: 10, padding: '10px 12px', marginBottom: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, fontWeight: 700 }}>🔄 Đồng bộ với tiến độ thi công</span>
+              <span style={{ fontSize: 11, color: project?.purchase_sync ? C.acc : '#fbbf24', fontWeight: 700 }}>{project?.purchase_sync ? 'ĐANG BẬT' : 'ĐANG TẮT'}</span>
+              <span style={{ fontSize: 10, color: C.sub }}>· {compare.filter(c => c.diff).length} vật tư đang khác nhau</span>
+              <div style={{ flex: 1 }} />
+              <button onClick={() => setShowSync(!showSync)} style={btn('#1a2d5a', '#60a5fa', '#ffffff20')}>{showSync ? 'Ẩn so sánh' : '🔍 So sánh trước khi bật'}</button>
+              <button disabled={syncBusy} onClick={() => toggleSync(!project?.purchase_sync)}
+                style={btn(project?.purchase_sync ? '#7f1d1d' : '#0e7c6b', '#fff')}>{syncBusy ? '⏳' : project?.purchase_sync ? 'Tắt đồng bộ' : 'Bật đồng bộ'}</button>
+            </div>
+            <div style={{ fontSize: 10, color: C.sub, marginTop: 4 }}>
+              Khi bật: bước <b>Đặt hàng</b> và <b>Giao hàng</b> của vật tư bên thi công tự cập nhật theo Mốc đặt hàng / Giao hàng của mua hàng (bên thi công không tick được); bước <b>Kiểm tra & nhập hàng</b> vẫn do thi công tick. Chỉ admin thấy khung này.
+            </div>
+            {showSync && (
+              <div style={{ marginTop: 8, overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 10.5, minWidth: 520 }}>
+                  <thead><tr style={{ background: C.head, color: C.sub }}>
+                    <th style={{ textAlign: 'left', padding: 5 }}>Vật tư</th>
+                    <th style={{ padding: 5 }}>Thi công: Đặt hàng</th><th style={{ padding: 5 }}>Mua hàng: Mốc đặt hàng</th>
+                    <th style={{ padding: 5 }}>Thi công: Giao hàng</th><th style={{ padding: 5 }}>Mua hàng: Giao hàng</th>
+                  </tr></thead>
+                  <tbody>{compare.map(c => {
+                    const cell = (v: boolean, other: boolean) => <td style={{ textAlign: 'center', padding: 4, color: v !== other ? '#FF8888' : v ? '#4ade80' : C.sub, fontWeight: v !== other ? 700 : 400 }}>{v ? '✓' : '—'}</td>
+                    return <tr key={c.it.id} style={{ borderTop: `1px solid ${C.bd}`, background: c.diff ? '#FF888810' : 'transparent' }}>
+                      <td style={{ padding: 4 }}>{c.it.name}{!c.hasSteps && <span style={{ color: '#fbbf24' }}> · chưa có quy trình</span>}</td>
+                      {cell(c.tcOrder, c.buyOrder)}{cell(c.buyOrder, c.tcOrder)}{cell(c.tcDeliv, c.buyDeliv)}{cell(c.buyDeliv, c.tcDeliv)}
+                    </tr>
+                  })}</tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Việc cần làm */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))', gap: 8, marginBottom: 12 }}>
           {groups.map(g => (
