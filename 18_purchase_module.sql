@@ -8,3 +8,12 @@
 --   is_purchase_member / is_purchase_editor cho phân hệ mua hàng.
 --   progress / gantt_dates: đọc theo is_project_member; mua hàng chỉ đọc ngày của vật tư.
 --   sub_items: chỉ mua hàng (hoặc admin) được ghi; thi công chỉ xem.
+
+-- Đợt 2 — migration purchase_module_tables:
+--   projects.purchase_sync (mặc định TẮT)
+--   purchase_items (make_days, ship_days) — ghi qua RPC set_purchase_lead:
+--     cập nhật project_item_settings.order_days = gia công + vận chuyển và gantt plan_start = plan_end − (gia công + vận chuyển)
+--   purchase_steps (name, sort, kind: 'order' = Mốc đặt hàng | 'delivery' = Giao hàng | null, is_done, done_date, note)
+--     trigger purchase_steps_guard: không cho xoá / đổi loại bước mốc; tự điền ngày hoàn thành; ghi purchase_log
+--   purchase_apply_template(pid, item, 'full' | 'retail' | 'credit')
+--   RLS: đọc is_purchase_member, ghi is_purchase_editor
