@@ -4,6 +4,7 @@ export async function sendEmail(
   subject: string,
   html: string,
   attachments?: { filename: string; content: string }[],
+  to?: string[],
 ) {
   const key = process.env.RESEND_API_KEY
   if (!key) throw new Error('Chưa cấu hình RESEND_API_KEY')
@@ -12,7 +13,7 @@ export async function sendEmail(
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       from: process.env.ALERT_FROM || 'Solar Tiến Độ <onboarding@resend.dev>',
-      to: [process.env.ALERT_EMAIL || 'vn.hung714@gmail.com'],
+      to: to?.length ? to : [process.env.ALERT_EMAIL || 'vn.hung714@gmail.com'],
       subject, html, attachments,
     }),
   })

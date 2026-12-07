@@ -9,7 +9,7 @@ type Project = {
   id: string; name: string; client: string; contractor: string
   start_date: string; total_days: number; role?: string; share_token?: string
 }
-type Member = { user_id: string; role: string; module?: string; email?: string|null; full_name?: string|null }
+type Member = { user_id: string; role: string; purchase_role?: string; email?: string|null; full_name?: string|null }
 
 export default function ProjectsPage() {
   const [projects,  setProjects]  = useState<Project[]>([])
@@ -31,7 +31,10 @@ export default function ProjectsPage() {
   const [newEmail,  setNewEmail]  = useState('')
   const [newPass,   setNewPass]   = useState('')
   const [newRole,   setNewRole]   = useState('editor')
-  const [newModule, setNewModule] = useState('thicong')
+  const [newPRole,  setNewPRole]  = useState('none')
+  const [candidates, setCandidates] = useState<any[]>([])
+  const [pendingIds, setPendingIds] = useState<string[]>([])
+  const [inviteLink, setInviteLink] = useState<{ email: string; link: string } | null>(null)
   const [addingMember, setAddingMember] = useState(false)
   const [myUserId,  setMyUserId]  = useState<string|null>(null)
   const [isAdmin,   setIsAdmin]   = useState(false)
@@ -55,13 +58,13 @@ export default function ProjectsPage() {
 
       const { data, error } = await supabase
         .from('project_members')
-        .select('role, module, projects(*)')
+        .select('role, purchase_role, projects(*)')
         .eq('user_id', user.id)
 
       if (error) { console.error(error); setLoading(false); return }
 
       const list = ((data ?? []) as any[]).map(r => ({
-        ...r.projects, role: r.role, module: r.module ?? 'thicong'
+        ...r.projects, role: r.role, purchase_role: r.purchase_role ?? 'none'
       })).filter(Boolean)
       setProjects(list)
       
@@ -195,6 +198,31 @@ export default function ProjectsPage() {
     }
     setMembers(list)
     setShowMembers(pid)
+    // Danh sách tài khoản đã duyệt để chọn nhanh + ai chưa kích hoạt lời mời
+    const { data: cands } = await supabase.rpc('list_member_candidates', { pid })
+    setCandidates(cands ?? [])
+    const json = await membersApi({ action: 'pending', projectId: pid })
+    setPendingIds(json?.pending ?? [])
+  }
+
+  async function membersApi(body: any) {
+    const { data: { session } } = await supabase.auth.getSession()
+    const res = await fetch('/api/members', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+      body: JSON.stringify(body),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) { if (body.action !== 'pending') alert('Lỗi: ' + (json.error ?? res.statusText)); return null }
+    return json
+  }
+
+  async function resendInvite(pid: string, uid: string) {
+    const json = await membersApi({ action: 'resend', projectId: pid, userId: uid })
+    if (!json) return
+    const m = members.find(x => x.user_id === uid)
+    if (json.emailed) alert(`✉️ Đã gửi lại lời mời tới ${m?.email ?? ''}`)
+    else setInviteLink({ email: m?.email ?? '', link: json.link })
   }
 
 
@@ -228,66 +256,36 @@ export default function ProjectsPage() {
   }
 
   async function addMember(pid: string) {
-    if (!newEmail) { alert('Nhập email thành viên'); return }
+    const email = newEmail.trim()
+    if (!email) { alert('Chọn hoặc nhập email thành viên'); return }
+    if (newRole === 'none' && newPRole === 'none') { alert('Chọn ít nhất một quyền: Thi công hoặc Mua hàng'); return }
     setAddingMember(true)
     try {
-      // Bước 1: Tìm user đã tồn tại qua RPC function
-      const { data: existingId } = await supabase
-        .rpc('get_user_id_by_email', { user_email: newEmail.trim() })
-
-      let userId: string | null = null
-
-      if (existingId) {
-        // User đã tồn tại - add vào dự án
-        userId = existingId as string
-        const { error: upsertErr } = await supabase.from('project_members').upsert({
-          project_id: pid, user_id: userId, role: newRole, module: newModule
-        }, { onConflict: 'project_id,user_id' })
-        if (upsertErr) { alert('Lỗi: ' + upsertErr.message); return }
-        alert(`✅ Đã thêm ${newEmail} vào dự án!\nRole: ${newRole} · ${newModule === 'muahang' ? 'Mua hàng' : 'Thi công'}`)
-        setNewEmail(''); setNewPass(''); setNewRole('editor'); setNewModule('thicong')
-        loadMembers(pid)
-        return
-      } else {
-        // Tạo mật khẩu dễ nhớ: 3 từ + số
-        const words = ['Solar','Nang','Luong','Cong','Trinh','Dien','Mai','Dat','An','Toan']
-        const w1 = words[Math.floor(Math.random()*words.length)]
-        const w2 = Math.floor(Math.random()*9000)+1000
-        const pass = newPass || `${w1}${w2}!`
-        
-        if (!isSuper) {
-          alert('Email này chưa có tài khoản.\n\nNgười dùng cần tự Đăng ký tại trang đăng nhập, hoặc nhờ Admin chính tạo tài khoản.')
-          return
-        }
-        // Admin chính tạo tài khoản qua API phía máy chủ (đã xác nhận email, đăng nhập được ngay)
-        const { data: { session } } = await supabase.auth.getSession()
-        const res = await fetch('/api/admin/users', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
-          body: JSON.stringify({ action: 'create', email: newEmail.trim(), password: pass, projectId: pid, role: newRole, module: newModule }),
-        })
-        const json = await res.json().catch(() => ({}))
-        if (!res.ok) { alert('Lỗi tạo tài khoản: ' + (json.error ?? res.statusText)); return }
-        userId = json.userId
-        
-        const displayPass = newPass || pass
-        setNewUserInfo({ email: newEmail, pass: displayPass })
-      }
-      setNewEmail(''); setNewPass(''); setNewRole('editor'); setNewModule('thicong')
+      const json = await membersApi({ action: 'add', projectId: pid, email, role: newRole, purchaseRole: newPRole })
+      if (!json) return
+      if (json.status === 'added') alert(`✅ Đã thêm ${email} vào dự án${json.emailed ? ' và gửi email báo' : ' (gửi email báo không thành công)'}.`)
+      else if (json.emailed) alert(`✉️ Đã gửi lời mời tới ${email}. Người nhận bấm link trong email để đặt mật khẩu và vào dự án.`)
+      else setInviteLink({ email, link: json.link })
+      setNewEmail(''); setNewPass(''); setNewRole('editor'); setNewPRole('none')
       loadMembers(pid)
     } finally {
       setAddingMember(false)
     }
   }
 
-  async function changeModule(pid: string, uid: string, module: string) {
-    const { error } = await supabase.from('project_members').update({ module }).eq('project_id', pid).eq('user_id', uid)
+  async function changePRole(pid: string, uid: string, purchase_role: string) {
+    const m = members.find(x => x.user_id === uid)
+    if (m?.role === 'none' && purchase_role === 'none') { alert('Thành viên phải có ít nhất một quyền (Thi công hoặc Mua hàng). Muốn bỏ hẳn thì bấm ✕.'); return }
+    const { error } = await supabase.from('project_members').update({ purchase_role }).eq('project_id', pid).eq('user_id', uid)
     if (error) alert('Lỗi: ' + error.message)
     loadMembers(pid)
   }
 
   async function changeRole(pid: string, uid: string, role: string) {
-    await supabase.from('project_members').update({ role }).eq('project_id', pid).eq('user_id', uid)
+    const m = members.find(x => x.user_id === uid)
+    if (role === 'none' && (m?.purchase_role ?? 'none') === 'none') { alert('Thành viên phải có ít nhất một quyền (Thi công hoặc Mua hàng). Muốn bỏ hẳn thì bấm ✕.'); return }
+    const { error } = await supabase.from('project_members').update({ role }).eq('project_id', pid).eq('user_id', uid)
+    if (error) alert('Lỗi: ' + error.message)
     loadMembers(pid)
   }
 
@@ -637,7 +635,7 @@ export default function ProjectsPage() {
                   {/* Buttons */}
                   <div style={{ display:'flex', gap:6, flexWrap:'wrap', marginBottom:8 }}>
                     {(() => {
-                      const buyOnly = !isSuper && !isAdmin && (proj as any).module === 'muahang'
+                      const buyOnly = !isSuper && !isAdmin && ((proj as any).role === 'none' && (proj as any).purchase_role !== 'none')
                       return (<>
                         <button onClick={() => window.location.href = buyOnly ? `/purchase?project=${proj.id}` : `/dashboard?project=${proj.id}`}
                           style={{ ...S.btn('#F5A623','#0d1b3e'), flex:1 }}>
@@ -651,7 +649,7 @@ export default function ProjectsPage() {
                         )}
                       </>)
                     })()}
-                    {!(!isSuper && !isAdmin && (proj as any).module === 'muahang') && <button onClick={() => copyLink(proj)}
+                    {!(!isSuper && !isAdmin && ((proj as any).role === 'none' && (proj as any).purchase_role !== 'none')) && <button onClick={() => copyLink(proj)}
                       style={S.btn(copied===proj.id?'#276221':'#17375E22',
                         copied===proj.id?'#fff':'#60a5fa', '#2E75B6')}>
                       {copied===proj.id ? '✅ Đã copy!' : '🔗 Link CĐT'}
@@ -685,7 +683,7 @@ export default function ProjectsPage() {
                   </div>
 
                   {/* Link preview */}
-                  {!(!isSuper && !isAdmin && (proj as any).module === 'muahang') && <div style={{ padding:'6px 10px', background:'#ffffff06', borderRadius:7,
+                  {!(!isSuper && !isAdmin && ((proj as any).role === 'none' && (proj as any).purchase_role !== 'none')) && <div style={{ padding:'6px 10px', background:'#ffffff06', borderRadius:7,
                     fontSize:10, color:'#8899bb', fontFamily:'monospace', wordBreak:'break-all' as any }}>
                     🔗 {shareUrl(proj)}
                     {isSuper && (
@@ -705,36 +703,44 @@ export default function ProjectsPage() {
                       </div>
 
                       {members.map(m => (
-                        <div key={m.user_id} style={{ display:'flex', alignItems:'center', gap:8,
+                        <div key={m.user_id} style={{ display:'flex', alignItems:'center', gap:8, flexWrap:'wrap',
                           padding:'7px 10px', background:'#ffffff06', borderRadius:7, marginBottom:6 }}>
                           <div style={{ width:28, height:28, borderRadius:'50%', background:'#1a2d5a',
                             display:'flex', alignItems:'center', justifyContent:'center',
                             fontSize:11, flexShrink:0, color:'#8899bb' }}>
                             {m.user_id === myUserId ? '⭐' : m.user_id.slice(0,2).toUpperCase()}
                           </div>
-                          <div style={{ flex:1, fontSize:11, color:'#c0d0ef', overflow:'hidden',
+                          <div style={{ flex:1, minWidth:160, fontSize:11, color:'#c0d0ef', overflow:'hidden',
                             textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
                             {m.user_id === myUserId ? 'Bạn'
                               : (m.full_name ? `${m.full_name} · ` : '') + (m.email ?? m.user_id.slice(0,12)+'...')}
                           </div>
-                          <select value={m.role}
+                          {pendingIds.includes(m.user_id) && (
+                            <button onClick={() => resendInvite(proj.id, m.user_id)} title="Người này chưa kích hoạt tài khoản"
+                              style={{ ...S.btn('#fbbf2415','#fbbf24'), fontSize:10, whiteSpace:'nowrap' }}>✉️ Đã mời · gửi lại</button>
+                          )}
+                          <label style={{ display:'flex', alignItems:'center', gap:3, fontSize:10, color: m.role === 'admin' ? '#F5A623' : '#8899bb', whiteSpace:'nowrap' }}>
+                            <input type="checkbox" checked={m.role === 'admin'} disabled={m.user_id === myUserId}
+                              onChange={e => changeRole(proj.id, m.user_id, e.target.checked ? 'admin' : 'editor')} />
+                            👑 Admin
+                          </label>
+                          <select value={m.role === 'admin' ? 'editor' : m.role} title="Quyền phân hệ Thi công"
                             onChange={e => changeRole(proj.id, m.user_id, e.target.value)}
-                            disabled={m.user_id === myUserId}
-                            style={{ background:'#0a0f1e', border:'1px solid #ffffff20',
-                              borderRadius:5, padding:'4px 6px', color:'#e8eaf0',
-                              fontSize:11, cursor:'pointer' }}>
-                            <option value="admin">Admin</option>
-                            <option value="editor">Editor</option>
-                            <option value="viewer">Viewer</option>
-                          </select>
-                          <select value={m.module ?? 'thicong'} title="Phân hệ: Thi công / Mua hàng (Admin thấy cả hai)"
-                            onChange={e => changeModule(proj.id, m.user_id, e.target.value)}
                             disabled={m.user_id === myUserId || m.role === 'admin'}
-                            style={{ background:'#0a0f1e', border:'1px solid #ffffff20',
-                              borderRadius:5, padding:'4px 6px', color: (m.module === 'muahang' && m.role !== 'admin') ? '#34d399' : '#e8eaf0',
-                              fontSize:11, cursor:'pointer' }}>
-                            <option value="thicong">🏗 Thi công</option>
-                            <option value="muahang">🛒 Mua hàng</option>
+                            style={{ background:'#0a0f1e', border:'1px solid #ffffff20', borderRadius:5, padding:'4px 6px',
+                              color: m.role === 'none' ? '#ffffff50' : '#e8eaf0', fontSize:11, cursor:'pointer' }}>
+                            <option value="editor">🏗 Thi công: Sửa</option>
+                            <option value="viewer">🏗 Thi công: Xem</option>
+                            <option value="none">🏗 Thi công: Không</option>
+                          </select>
+                          <select value={m.role === 'admin' ? 'editor' : (m.purchase_role ?? 'none')} title="Quyền phân hệ Mua hàng"
+                            onChange={e => changePRole(proj.id, m.user_id, e.target.value)}
+                            disabled={m.user_id === myUserId || m.role === 'admin'}
+                            style={{ background:'#0a0f1e', border:'1px solid #ffffff20', borderRadius:5, padding:'4px 6px',
+                              color: (m.purchase_role ?? 'none') === 'none' && m.role !== 'admin' ? '#ffffff50' : '#34d399', fontSize:11, cursor:'pointer' }}>
+                            <option value="editor">🛒 Mua hàng: Sửa</option>
+                            <option value="viewer">🛒 Mua hàng: Xem</option>
+                            <option value="none">🛒 Mua hàng: Không</option>
                           </select>
                           {m.user_id !== myUserId && (
                             <button onClick={() => removeMember(proj.id, m.user_id)}
@@ -746,33 +752,44 @@ export default function ProjectsPage() {
                       {/* Add Member */}
                       <div style={{ background:'#ffffff06', borderRadius:8, padding:12, marginTop:8 }}>
                         <div style={{ fontSize:11, fontWeight:600, color:'#8899bb', marginBottom:8 }}>
-                          + Thêm thành viên mới
+                          + Thêm thành viên
                         </div>
-                        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, marginBottom:8 }}>
-                          <div>
-                            <label style={{ fontSize:10, color:'#8899bb', display:'block', marginBottom:3 }}>Email</label>
-                            <input type="email" value={newEmail} placeholder="user@email.com"
-                              onChange={e => setNewEmail(e.target.value)} style={S.inp}/>
+                        <label style={{ fontSize:10, color:'#8899bb', display:'block', marginBottom:3 }}>
+                          Chọn người đã có tài khoản, hoặc gõ email người mới để gửi lời mời
+                        </label>
+                        <input list={'cands-' + proj.id} value={newEmail} placeholder="Gõ tên hoặc email…"
+                          onChange={e => {
+                            const v = e.target.value
+                            const hit = candidates.find(c => `${c.full_name ? c.full_name + ' · ' : ''}${c.email}` === v)
+                            setNewEmail(hit ? hit.email : v)
+                          }} style={{ ...S.inp, marginBottom:4 }}/>
+                        <datalist id={'cands-' + proj.id}>
+                          {candidates.map(c => <option key={c.id} value={`${c.full_name ? c.full_name + ' · ' : ''}${c.email}`}>{c.company ?? ''}</option>)}
+                        </datalist>
+                        {(() => {
+                          const e = newEmail.trim().toLowerCase()
+                          if (!/^\S+@\S+\.\S+$/.test(e)) return null
+                          const known = candidates.some(c => (c.email ?? '').toLowerCase() === e)
+                          return <div style={{ fontSize:10, marginBottom:8, color: known ? '#4ade80' : '#fbbf24' }}>
+                            {known ? '✓ Đã có tài khoản — thêm vào dự án và gửi email báo' : '✉️ Chưa có tài khoản — sẽ gửi email mời đặt mật khẩu'}
                           </div>
-                          <div>
-                            <label style={{ fontSize:10, color:'#8899bb', display:'block', marginBottom:3 }}>
-                              Mật khẩu <span style={{ color:'#ffffff40' }}>(để trống → tự tạo)</span>
-                            </label>
-                            <input type="text" value={newPass} placeholder="Để trống nếu user mới..."
-                              onChange={e => setNewPass(e.target.value)} style={S.inp}/>
-                          </div>
-                        </div>
-                        <div style={{ display:'flex', gap:8 }}>
-                          <select value={newRole} onChange={e => setNewRole(e.target.value)}
-                            style={{ ...S.inp, flex:1, width:'auto' }}>
-                            <option value="editor">✏️ Editor — cập nhật tiến độ</option>
-                            <option value="viewer">👁 Viewer — chỉ xem</option>
-                            <option value="admin">👑 Admin — toàn quyền</option>
+                        })()}
+                        <div style={{ display:'flex', gap:8, flexWrap:'wrap', alignItems:'center' }}>
+                          <label style={{ display:'flex', alignItems:'center', gap:4, fontSize:11, color: newRole === 'admin' ? '#F5A623' : '#8899bb' }}>
+                            <input type="checkbox" checked={newRole === 'admin'} onChange={e => setNewRole(e.target.checked ? 'admin' : 'editor')} />
+                            👑 Admin
+                          </label>
+                          <select value={newRole === 'admin' ? 'editor' : newRole} disabled={newRole === 'admin'}
+                            onChange={e => setNewRole(e.target.value)} style={{ ...S.inp, width:'auto' }}>
+                            <option value="editor">🏗 Thi công: Sửa</option>
+                            <option value="viewer">🏗 Thi công: Xem</option>
+                            <option value="none">🏗 Thi công: Không</option>
                           </select>
-                          <select value={newModule} onChange={e => setNewModule(e.target.value)}
-                            style={{ ...S.inp, width:'auto' }} disabled={newRole === 'admin'}>
-                            <option value="thicong">🏗 Thi công</option>
-                            <option value="muahang">🛒 Mua hàng</option>
+                          <select value={newRole === 'admin' ? 'editor' : newPRole} disabled={newRole === 'admin'}
+                            onChange={e => setNewPRole(e.target.value)} style={{ ...S.inp, width:'auto' }}>
+                            <option value="editor">🛒 Mua hàng: Sửa</option>
+                            <option value="viewer">🛒 Mua hàng: Xem</option>
+                            <option value="none">🛒 Mua hàng: Không</option>
                           </select>
                           <button onClick={() => addMember(proj.id)} disabled={addingMember}
                             style={S.btn('#375623','#fff')}>
@@ -780,9 +797,18 @@ export default function ProjectsPage() {
                           </button>
                         </div>
                         <div style={{ fontSize:10, color:'#8899bb', marginTop:6 }}>
-                          💡 Gửi email + mật khẩu cho thành viên để họ đăng nhập.
-                          Phân hệ <b>Mua hàng</b> chỉ thấy phần mua hàng; <b>Thi công</b> chỉ thấy tiến độ thi công; Admin thấy cả hai.
+                          💡 Mỗi người có quyền riêng cho <b>Thi công</b> và <b>Mua hàng</b> (Sửa / Xem / Không). <b>Admin</b> dự án: toàn quyền cả hai.
                         </div>
+                        {inviteLink && (
+                          <div style={{ marginTop:8, padding:'8px 10px', borderRadius:7, background:'#fbbf2412', border:'1px solid #fbbf2440', fontSize:10.5, color:'#e8eaf0' }}>
+                            ⚠️ Chưa gửi được email tới <b>{inviteLink.email}</b>. Gửi link mời này cho họ (Zalo / tin nhắn):
+                            <div style={{ display:'flex', gap:6, marginTop:6 }}>
+                              <input readOnly value={inviteLink.link} style={{ ...S.inp, fontSize:10 }} onFocus={e => e.target.select()} />
+                              <button onClick={() => { navigator.clipboard.writeText(inviteLink.link); alert('Đã copy link mời') }} style={S.btn('#F5A623','#0d1b3e')}>Copy</button>
+                              <button onClick={() => setInviteLink(null)} style={S.btn('transparent','#8899bb')}>✕</button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}

@@ -18,16 +18,25 @@ export default function ResetPasswordPage() {
   const [show, setShow]         = useState(false)
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState('')
+  const [invite, setInvite]     = useState(false)   // link mời thành viên (type=invite)
 
   useEffect(() => {
     // Link trong email có lỗi (hết hạn / đã dùng) → Supabase gắn error vào URL
     const hash  = new URLSearchParams(window.location.hash.replace(/^#/, ''))
     const query = new URLSearchParams(window.location.search)
+    if (hash.get('type') === 'invite') setInvite(true)
+    // Phòng khi thư viện đã xoá phần # của URL: người được mời chưa từng đặt mật khẩu
+    supabase.auth.getUser().then(({ data }) => {
+      const u: any = data.user
+      if (u?.invited_at && !u?.user_metadata?.password_set) setInvite(true)
+    })
     if (hash.get('error') || query.get('error')) { setStage('invalid'); return }
 
     let settled = false
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if ((event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN') && session) {
+        const u: any = session.user
+        if (u?.invited_at && !u?.user_metadata?.password_set) setInvite(true)
         settled = true; setStage('ready')
       }
     })
@@ -56,7 +65,7 @@ export default function ResetPasswordPage() {
     if (password.length < 6) { setError('Mật khẩu phải có ít nhất 6 ký tự.'); return }
     if (password !== confirm) { setError('Hai mật khẩu không khớp.'); return }
     setLoading(true)
-    const { error: err } = await supabase.auth.updateUser({ password })
+    const { error: err } = await supabase.auth.updateUser({ password, data: { password_set: true } })
     setLoading(false)
     if (err) {
       const msg = err.message.toLowerCase()
@@ -67,6 +76,8 @@ export default function ResetPasswordPage() {
       }
       return
     }
+    // Nhận lời mời: giữ đăng nhập, vào thẳng danh sách dự án
+    if (invite) { window.location.href = '/projects'; return }
     setStage('done')
     // Đăng xuất để người dùng đăng nhập lại bằng mật khẩu mới
     await supabase.auth.signOut()
@@ -78,7 +89,7 @@ export default function ResetPasswordPage() {
       <div style={{ width:'100%', maxWidth:380 }}>
         <div style={{ textAlign:'center', marginBottom:32 }}>
           <div style={{ display:'inline-flex', marginBottom:12 }}><BrandLogo size={56} /></div>
-          <div style={{ fontSize:18, fontWeight:700, color:'#e8eaf0' }}>Đặt mật khẩu mới</div>
+          <div style={{ fontSize:18, fontWeight:700, color:'#e8eaf0' }}>{invite ? 'Chào mừng! Đặt mật khẩu để bắt đầu' : 'Đặt mật khẩu mới'}</div>
         </div>
 
         <div style={{ background:'#0d1b3e', border:'1px solid #ffffff12', borderRadius:14, padding:24 }}>
@@ -93,7 +104,7 @@ export default function ResetPasswordPage() {
                 Link đã hết hạn hoặc đã được sử dụng
               </div>
               <div style={{ fontSize:12, color:'#8899bb', marginBottom:16 }}>
-                Vui lòng yêu cầu gửi lại link mới.
+                Vui lòng yêu cầu gửi lại link mới (lời mời dự án: nhờ admin bấm “Gửi lại lời mời”).
               </div>
               <a href="/forgot-password"
                 style={{ display:'inline-block', padding:'10px 16px', background:'#F5A623',

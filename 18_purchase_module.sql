@@ -43,3 +43,10 @@
 --   trigger progress_material_received: tick "Kiểm tra & nhập hàng" → gantt actual_end (nếu trống) để mua hàng biết đã nhập hàng;
 --   điền bù actual_end cho vật tư đã tick bước 6; khôi phục 2 vật tư Đắk Lắk-1 (giàn giáo, gia cường) đã nhập hàng
 --   nhưng bên mua hàng chưa tick → bị đồng bộ bỏ tick bước 1–5 (ghi bù Lập DS / Đặt hàng / Giao hàng theo ngày nhập hàng).
+
+-- migration member_two_permissions (07/12): bỏ project_members.module; quyền theo phân hệ:
+--   role ('admin' | 'editor' | 'viewer' | 'none')  = Thi công (admin = Admin dự án, toàn quyền)
+--   purchase_role ('editor' | 'viewer' | 'none')   = Mua hàng
+--   sao lưu backups.project_members_20261207; list_member_candidates(pid) cho ô chọn thành viên.
+-- API /api/members: thêm người đã có tài khoản (email báo) hoặc mời người mới (generateLink invite → /reset-password),
+--   gửi lại lời mời, danh sách chưa kích hoạt. Email qua Resend (cần ALERT_FROM là tên miền đã xác minh để gửi tới người khác).
