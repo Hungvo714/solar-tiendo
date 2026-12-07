@@ -74,7 +74,7 @@ export default function ReportPage() {
     load()
   }, [])
 
-  const purchaseAlerts = usePurchaseAlerts(projectId, !!(project as any)?.purchase_sync, items as any[], ganttMap as any, deps)
+  const purchaseAlerts = usePurchaseAlerts(!!(project as any)?.purchase_sync, items as any[], progressMap as any, ganttMap as any, deps)
   function navigate(path: string) { window.location.href = `${path}?project=${projectId}` }
 
   function getSchedStatus(item: Item) {

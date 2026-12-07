@@ -1,81 +1,89 @@
-// PHÂN HỆ MUA HÀNG — tính hạn & cảnh báo cho từng vật tư
-//   Ngày giao hàng (cần có tại dự án) = HT kế hoạch của hạng mục vật tư, do bên THI CÔNG nhập
-//   Hạn đặt hàng = ngày giao − (gia công + vận chuyển), thời gian do bên MUA HÀNG nhập
-//   Dự kiến giao = (đã đặt: ngày đặt thực tế; chưa đặt và đã quá hạn: hôm nay) + gia công + vận chuyển
+// PHÂN HỆ MUA HÀNG — 5 bước chuẩn (bước 6 "Kiểm tra & nhập hàng" do thi công tick)
+//   Ngày đặt hàng KH  = BĐ kế hoạch của hạng mục vật tư (thi công nhập)
+//   Ngày cần hàng     = HT kế hoạch của hạng mục vật tư (thi công nhập)
+//   Hàng tới dự kiến  = ngày tick "Giao hàng" + thời gian vận chuyển (mua hàng chọn)
 import { addDays, diffDays } from './schedule'
 import { todayVN } from './qty'
 
-export type PStep = { id: string; project_id: string; item_id: string; name: string; sort: number
-  kind: 'order' | 'delivery' | null; is_done: boolean; done_date: string | null; note: string | null }
-export type PLead = { make_days: number | null; ship_days: number | null }
+export type Kind = 'list' | 'order' | 'advance' | 'payment' | 'delivery'
+export const KINDS: { kind: Kind; label: string; short: string }[] = [
+  { kind: 'list',     label: 'Lập danh sách', short: 'Danh sách' },
+  { kind: 'order',    label: 'Đặt hàng',      short: 'Đặt hàng' },
+  { kind: 'advance',  label: 'Tạm ứng',       short: 'Tạm ứng' },
+  { kind: 'payment',  label: 'Thanh toán',    short: 'Thanh toán' },
+  { kind: 'delivery', label: 'Giao hàng',     short: 'Giao hàng' },
+]
+export const KIND_STEP_NAME: Record<Kind, string> = {
+  list: 'Lập danh sách', order: 'Đặt hàng', advance: 'Tạm ứng', payment: 'Thanh toán', delivery: 'Giao hàng',
+}
+export type PState = Partial<Record<Kind, { done: boolean; date: string | null; transport?: number | null }>>
 
 export type PurchaseInfo = {
-  need: string | null              // ngày giao hàng tới dự án (KH thi công)
-  lead: number | null              // gia công + vận chuyển
-  orderDeadline: string | null     // hạn đặt hàng
-  orderDone: boolean; orderDate: string | null
-  deliveryDone: boolean; deliveryDate: string | null
-  received: boolean                // thi công đã kiểm tra & nhập hàng (có ngày nhập thực tế)
-  expected: string | null          // dự kiến giao
-  lateOrderDays: number            // >0: trễ đặt hàng
-  lateDeliveryDays: number         // >0: dự kiến / đã giao trễ so với ngày cần
+  orderPlan: string | null; need: string | null
+  ordered: boolean; orderDate: string | null
+  delivered: boolean; deliveryDate: string | null; transport: number | null
+  received: boolean; eta: string | null
+  lateOrderDays: number            // đặt hàng trễ (đang trễ hoặc đã đặt muộn hơn KH)
+  lateArriveDays: number           // hàng tới dự kiến trễ so với ngày cần
+  pay: 'paid' | 'debt' | 'none'    // đã thanh toán / còn công nợ (tạm ứng + đã giao, chưa thanh toán)
   state: 'done' | 'late' | 'warn' | 'ok' | 'nodate'
   label: string
 }
 
-export const TEMPLATES = [
-  { key: 'full',   label: 'Đầy đủ',  desc: 'Danh sách → Báo giá → Ký HĐ → Tạm ứng (mốc đặt hàng) → Thanh toán → Giao hàng' },
-  { key: 'retail', label: 'Mua lẻ',  desc: 'Báo giá → Thanh toán (mốc đặt hàng) → Giao hàng' },
-  { key: 'credit', label: 'Công nợ', desc: 'Báo giá → Ký HĐ (mốc đặt hàng) → Giao hàng → Thanh toán công nợ' },
-]
-
-export function purchaseInfo(steps: PStep[], lead: PLead | undefined, gantt: any, today = todayVN()): PurchaseInfo {
-  const need = gantt?.plan_end ?? null
-  const L = lead && (lead.make_days != null || lead.ship_days != null)
-    ? (lead.make_days ?? 0) + (lead.ship_days ?? 0) : null
-  const o = steps.find(s => s.kind === 'order'), d = steps.find(s => s.kind === 'delivery')
-  const orderDone = !!o?.is_done, deliveryDone = !!d?.is_done
-  const orderDate = orderDone ? (o?.done_date ?? null) : null
-  const deliveryDate = deliveryDone ? (d?.done_date ?? null) : null
-  const orderDeadline = need && L != null ? addDays(need, -L) : null
+export function purchaseInfo(ps: PState, gantt: any, today = todayVN()): PurchaseInfo {
+  const orderPlan = gantt?.plan_start ?? null, need = gantt?.plan_end ?? null
+  const ordered = !!ps.order?.done, delivered = !!ps.delivery?.done
+  const orderDate = ordered ? ps.order?.date ?? null : null
+  const deliveryDate = delivered ? ps.delivery?.date ?? null : null
+  const transport = delivered ? (ps.delivery?.transport ?? null) : null
   const received = !!gantt?.actual_end
+  const eta = delivered && deliveryDate ? addDays(deliveryDate, transport ?? 0) : null
 
-  let expected: string | null = null
-  if (deliveryDone) expected = deliveryDate
-  else if (L != null) {
-    if (orderDone && orderDate) expected = addDays(orderDate, L)
-    else if (orderDeadline) expected = orderDeadline < today ? addDays(today, L) : need
+  let lateOrderDays = 0
+  if (orderPlan) {
+    if (ordered && orderDate) lateOrderDays = Math.max(0, diffDays(orderPlan, orderDate))
+    else if (!ordered && today > orderPlan) lateOrderDays = diffDays(orderPlan, today)
   }
-  if (!deliveryDone && expected && need && expected < today && today > need) expected = today
-
-  const lateOrderDays = !orderDone && orderDeadline && today > orderDeadline ? diffDays(orderDeadline, today) : 0
-  let lateDeliveryDays = 0
-  if (need) {
-    if (deliveryDone && deliveryDate) lateDeliveryDays = Math.max(0, diffDays(need, deliveryDate))
-    else if (expected) lateDeliveryDays = Math.max(0, diffDays(need, expected))
-    else if (today > need) lateDeliveryDays = diffDays(need, today)
+  let lateArriveDays = 0
+  if (need && !received) {
+    if (eta) lateArriveDays = Math.max(0, diffDays(need, eta))
+    else if (today > need) lateArriveDays = diffDays(need, today)
   }
+  const pay: PurchaseInfo['pay'] = ps.payment?.done ? 'paid' : ps.advance?.done && delivered ? 'debt' : 'none'
 
   let state: PurchaseInfo['state'] = 'ok', label = ''
-  if (!need) { state = 'nodate'; label = 'Thi công chưa có ngày giao hàng' }
-  else if (deliveryDone) {
-    state = 'done'; label = lateDeliveryDays > 0 ? `Đã giao (trễ ${lateDeliveryDays} ngày)` : 'Đã giao'
-  } else if (lateOrderDays > 0) { state = 'late'; label = `Trễ đặt hàng ${lateOrderDays} ngày` }
-  else if (lateDeliveryDays > 0) { state = 'late'; label = orderDone ? `Dự kiến giao trễ ${lateDeliveryDays} ngày` : `Trễ giao hàng ${lateDeliveryDays} ngày` }
-  else if (L == null) { state = 'warn'; label = 'Chưa nhập thời gian gia công / vận chuyển' }
-  else if (!orderDone && orderDeadline) {
-    const left = diffDays(today, orderDeadline)
+  if (received) { state = 'done'; label = 'Đã nhập hàng tại dự án' }
+  else if (!need) { state = 'nodate'; label = 'Thi công chưa có ngày cần hàng' }
+  else if (lateArriveDays > 0) { state = 'late'; label = delivered ? `Hàng tới dự kiến trễ ${lateArriveDays} ngày` : `Trễ giao hàng ${lateArriveDays} ngày` }
+  else if (!ordered && lateOrderDays > 0) { state = 'late'; label = `Trễ đặt hàng ${lateOrderDays} ngày` }
+  else if (delivered) { state = 'ok'; label = `Đang giao · tới ${fmt(eta)}` }
+  else if (!ordered && orderPlan) {
+    const left = diffDays(today, orderPlan)
     state = left <= 7 ? 'warn' : 'ok'
     label = left === 0 ? 'Hạn đặt hàng hôm nay' : `Còn ${left} ngày tới hạn đặt hàng`
-  } else if (orderDone) {
+  } else if (ordered) {
     const left = diffDays(today, need)
     state = left <= 3 ? 'warn' : 'ok'
-    label = left >= 0 ? `Đã đặt · còn ${left} ngày tới hạn giao` : 'Đã đặt'
+    label = `Đã đặt · còn ${left} ngày tới ngày cần hàng`
   }
-  return { need, lead: L, orderDeadline, orderDone, orderDate, deliveryDone, deliveryDate, received,
-           expected, lateOrderDays, lateDeliveryDays, state, label }
+  return { orderPlan, need, ordered, orderDate, delivered, deliveryDate, transport, received, eta,
+           lateOrderDays, lateArriveDays, pay, state, label }
+}
+
+// Trạng thái mua hàng đọc từ TIẾN ĐỘ THI CÔNG (5 bước đã đồng bộ) — dùng cho bên thi công
+export function stateFromProgress(item: any, progressMap: Record<string, any>, gantt: any): PState {
+  const out: PState = {}
+  for (const k of KINDS) {
+    const st = (item.steps ?? []).find((s: any) => s.name === KIND_STEP_NAME[k.kind])
+    const p = st ? progressMap[st.id] : null
+    out[k.kind] = { done: !!p?.is_done, date: p?.done_at ? String(p.done_at).slice(0, 10) : null }
+  }
+  if (out.delivery?.done && gantt?.purchase_eta && out.delivery.date)
+    out.delivery.transport = diffDays(out.delivery.date, gantt.purchase_eta)
+  return out
 }
 
 export const STATE_COLOR: Record<PurchaseInfo['state'], string> = {
   done: '#4ade80', late: '#FF8888', warn: '#fbbf24', ok: '#60a5fa', nodate: '#8899bb',
 }
+function fmt(d: string | null) { if (!d) return '—'; const [, m, dd] = d.split('-'); return `${dd}/${m}` }

@@ -1,5 +1,5 @@
 // Tiến độ ĐẶT HÀNG vật tư (nhóm A)
-// - Bước đặt hàng = bước đầu tiên của hạng mục vật tư (vd "Lập danh sách & đặt hàng")
+// - Bước đặt hàng = bước "Đặt hàng" của hạng mục vật tư (bước 2 trong 6 bước chuẩn)
 // - Đã đặt = bước đó đã tick (hoặc N/A), hoặc đã nhập "Đặt hàng thực tế"
 // - Trễ đặt hàng = tới ngày "Đặt hàng (KH)" (BD kế hoạch) mà vẫn chưa đặt
 import { addDays, diffDays } from './schedule'
@@ -15,7 +15,7 @@ export function orderInfo(item: any, progressMap: Record<string, any>, ganttMap:
   if ((item.group_type ?? 'B') !== 'A') return null
   const g = ganttMap[item.id] ?? {}
   const steps = item.steps ?? []
-  const orderStep = steps[0] ?? null
+  const orderStep = steps.find((s: any) => s.name === 'Đặt hàng') ?? steps[0] ?? null
   const p = orderStep ? progressMap[orderStep.id] : null
   const ordered = !!(p?.is_done || p?.is_na) || !!g.actual_start
   const planOrder = g.plan_start ?? null

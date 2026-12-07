@@ -12,6 +12,7 @@ import { orderInfo, lateOrderLabel } from '@/lib/order'
 import MaterialsExcel from '@/components/MaterialsExcel'
 import ClearDataModal from '@/components/ClearDataModal'
 import PurchaseAlerts, { usePurchaseAlerts } from '@/components/PurchaseAlerts'
+import { purchaseInfo, stateFromProgress, STATE_COLOR } from '@/lib/purchase'
 import { addDays, diffDays, fmtVN, earliestPlanStart, requiredArrival, cascadePlan, actualWarnings } from '@/lib/schedule'
 import type { Dep, PlanChange, StartReason } from '@/lib/schedule'
 
@@ -251,11 +252,12 @@ export default function ProgressPage() {
     }
   }
 
-  // Dự án BẬT đồng bộ mua hàng → 2 bước đầu của vật tư (Đặt hàng, Giao hàng) tự cập nhật, thi công không tick
+  // Dự án BẬT đồng bộ mua hàng → 5 bước đầu của vật tư tự cập nhật theo Mua hàng, thi công chỉ tick "Kiểm tra & nhập hàng"
   const purchaseSync = !!(project as any)?.purchase_sync
-  const purchaseAlerts = usePurchaseAlerts(projectId, purchaseSync, items as any[], ganttMap as any, dependencies)
+  const purchaseAlerts = usePurchaseAlerts(purchaseSync, items as any[], progressMap as any, ganttMap as any, dependencies)
+  const SYNC_STEPS = ['Lập danh sách', 'Đặt hàng', 'Tạm ứng', 'Thanh toán', 'Giao hàng']
   const syncLocked = (item: any, stepId: string) =>
-    purchaseSync && item?.group_type === 'A' && (item.steps ?? []).slice(0, 2).some((s: any) => s.id === stepId)
+    purchaseSync && item?.group_type === 'A' && (item.steps ?? []).some((s: any) => s.id === stepId && SYNC_STEPS.includes(s.name))
 
   async function toggleNA(stepId: string, isNa: boolean) {
     setProgressMap(prev => ({
@@ -318,8 +320,10 @@ export default function ProgressPage() {
     const patches: Patches = { [item.id]: { [field]: value || null } }
 
     // Vật tư (kế hoạch): ngày đặt hàng + số ngày gia công = ngày có hàng
-    if (isA && value && field === 'plan_start') patches[item.id].plan_end = addDays(value, days)
-    if (isA && value && field === 'plan_end')   patches[item.id].plan_start = addDays(value, -days)
+    // Vật tư: thi công nhập ngày đặt hàng & ngày cần hàng; ô còn trống thì gợi ý theo số ngày đặt hàng mặc định
+    const gA = ganttMap[item.id] as any
+    if (isA && value && field === 'plan_start' && !gA?.plan_end) patches[item.id].plan_end = addDays(value, days)
+    if (isA && value && field === 'plan_end' && !gA?.plan_start) patches[item.id].plan_start = addDays(value, -days)
 
     // Thi công (kế hoạch): nhập ngày bắt đầu
     if (!isA && field === 'plan_start' && value) {
@@ -473,19 +477,19 @@ export default function ProgressPage() {
         {/* Body */}
         {open && (
           <div style={{ borderTop:`1px solid ${z?.color ?? '#ffffff15'}`, padding:12 }}>
-            {/* Vật tư (nhóm A): hạn đặt hàng do bộ phận MUA HÀNG tính (gia công + vận chuyển) — chỉ xem */}
-            {(item as any).group_type === 'A' && (() => {
+            {/* Vật tư (nhóm A): tình trạng mua hàng (đọc từ 5 bước đã đồng bộ) — chỉ xem */}
+            {(item as any).group_type === 'A' && purchaseSync && (() => {
               const g = ganttMap[item.id] as any
+              const pi = purchaseInfo(stateFromProgress(item, progressMap, g), g)
+              const col = STATE_COLOR[pi.state]
               return (
                 <div style={{ display:'flex', alignItems:'center', gap:8, flexWrap:'wrap',
                   marginBottom:8, padding:'6px 10px', borderRadius:7, fontSize:10,
-                  background:'#fbbf2410', border:'1px solid #fbbf2430', color:'#8899bb' }}>
-                  <span style={{ color:'#fbbf24' }}>🛒 Mua hàng:</span>
-                  {g?.plan_end
-                    ? <span>hạn đặt hàng <b style={{ color:'#fbbf24' }}>{fmtVN(g.plan_start)}</b>
-                        {' '}(gia công + vận chuyển {(item as any).order_days ?? '?'} ngày) → giao tới dự án <b style={{ color:'#fbbf24' }}>{fmtVN(g.plan_end)}</b></span>
-                    : <span>nhập <b>Ngày giao hàng tới dự án</b> bên dưới để bộ phận mua hàng có hạn đặt hàng</span>}
-                  {g?.actual_end && <span>· nhập hàng thực tế <b style={{ color:'#4ade80' }}>{fmtVN(g.actual_end)}</b></span>}
+                  background: col + '12', border:`1px solid ${col}40`, color:'#8899bb' }}>
+                  <span style={{ color:'#34d399' }}>🛒 Mua hàng:</span>
+                  <b style={{ color: col }}>{pi.label}</b>
+                  {pi.eta && <span>· hàng tới dự kiến <b style={{ color: pi.lateArriveDays ? '#FF8888' : '#4ade80' }}>{fmtVN(pi.eta)}</b></span>}
+                  {pi.pay === 'debt' && <span style={{ color:'#fbbf24' }}>· còn công nợ</span>}
                 </div>
               )
             })()}
@@ -516,7 +520,7 @@ export default function ProgressPage() {
             {/* Ngày (kế hoạch / thực tế) */}
             <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginBottom:10 }}>
               {(isA
-                ? [['plan_end','Ngày giao hàng tới dự án']]
+                ? [['plan_start','Ngày đặt hàng (KH)'],['plan_end','Ngày cần hàng tại dự án']]
                 : [['plan_start','BD Kế hoạch'],['plan_end','HT Kế hoạch'],['actual_start','BD Thực tế'],['actual_end','HT Thực tế']]
               ).map(([field, label]) => {
                 const val = (ganttMap[item.id] as any)?.[field] ?? ''

@@ -110,12 +110,13 @@ export function computeProjectStatus(items: any[], progressMap: Record<string, a
       }
       if (f.isA) {
         if (f.ordered) {
-          // Đã đặt: dự kiến có hàng = ngày đặt thực tế + (gia công + vận chuyển), không sớm hơn KH, không trước hôm nay
+          // Đã đặt: hàng tới dự kiến = ngày tick Giao hàng + vận chuyển (mua hàng); không sớm hơn KH, không trước hôm nay
           fs[id] = g.actual_start ?? f.ps!
-          const eta = g.actual_start && it.order_days != null ? addDays(g.actual_start, it.order_days) : undefined
-          fe[id] = maxD(f.pe, today, eta)!
+          fe[id] = maxD(f.pe, today, g.purchase_eta)!
+        } else {
+          // Chưa đặt: đặt từ max(ngày đặt KH, hôm nay), giữ nguyên khoảng đặt hàng → có hàng của kế hoạch
+          const o = maxD(f.ps, today)!; fs[id] = o; fe[id] = addDays(o, diffDays(f.ps!, f.pe!))
         }
-        else { const o = maxD(f.ps, today)!; fs[id] = o; fe[id] = addDays(o, (it.order_days ?? f.dur - 1)) }
         return
       }
       const started = f.pct > 0 || !!g.actual_start
@@ -154,7 +155,7 @@ export function computeProjectStatus(items: any[], progressMap: Record<string, a
     if (f.skip || f.done || !fe[it.id] || fe[it.id] <= f.pe!) continue
     const started = f.pct > 0 || !!g.actual_start
     let reason: string
-    if (f.isA) reason = f.ordered ? 'Đã đặt hàng, chưa có hàng' : `Chưa đặt hàng (KH đặt ${fmtS(f.ps!)})`
+    if (f.isA) reason = !f.ordered ? `Chưa đặt hàng (KH đặt ${fmtS(f.ps!)})` : g.purchase_eta ? `Đang giao · hàng tới dự kiến ${fmtS(g.purchase_eta)}` : 'Đã đặt hàng, chưa giao'
     else if (started) reason = f.pe! < today ? 'Quá hạn hoàn thành' : f.byQty ? 'Đang làm chậm (theo năng suất thực tế 7 ngày)' : 'Đang làm chậm so với kế hoạch'
     else if (f.ps! < today) reason = `Chưa bắt đầu (KH bắt đầu ${fmtS(f.ps!)})`
     else reason = 'Bị dời do hạng mục trước chậm'
@@ -199,7 +200,7 @@ export function computeProjectStatus(items: any[], progressMap: Record<string, a
       const e = addDays(ye, offsetOf(byId[y], d)); if (e > start) start = e
     }
     if (f.isA) {
-      const od = it.order_days ?? (f.dur - 1)
+      const od = diffDays(f.ps!, f.pe!)
       const lastOrder = addDays(lf[id], -od)
       const canOrder = !f.ordered && lastOrder >= today
       rows.push({ item: it, pct: f.pct, forecastEnd: fe[id], deadline: lf[id], remaining: 0, window: 0, ratio: 0,

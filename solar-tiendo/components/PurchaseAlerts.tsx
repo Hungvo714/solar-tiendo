@@ -1,45 +1,32 @@
 'use client'
-// Cảnh báo MUA HÀNG cho bên THI CÔNG (chỉ khi dự án bật đồng bộ): vật tư mua hàng đang trễ
-// và các hạng mục thi công có thể bị ảnh hưởng. Không chỉnh kế hoạch — chỉ để 2 bên cùng đốc thúc.
-import { useEffect, useState } from 'react'
-import { supabase } from '@/lib/supabase'
-import { purchaseInfo, PurchaseInfo } from '@/lib/purchase'
+// Cảnh báo MUA HÀNG cho bên THI CÔNG (khi dự án bật đồng bộ): vật tư trễ đặt hàng / hàng tới trễ
+// và các hạng mục thi công có thể bị ảnh hưởng. Đọc từ tiến độ thi công đã đồng bộ (không đọc dữ liệu mua hàng).
+import { useMemo } from 'react'
+import { purchaseInfo, stateFromProgress, PurchaseInfo } from '@/lib/purchase'
 import { fmtVN } from '@/lib/schedule'
 
 export type PurchaseAlert = { item: any; info: PurchaseInfo; affected: { item: any; start: string | null }[] }
 
-export function usePurchaseAlerts(projectId: string, enabled: boolean, items: any[], ganttMap: Record<string, any>, deps: any[]) {
-  const [alerts, setAlerts] = useState<PurchaseAlert[]>([])
-  useEffect(() => {
-    if (!projectId || !enabled || !items.length) { setAlerts([]); return }
-    supabase.rpc('purchase_summary', { pid: projectId }).then(({ data }) => {
-      const byItem: Record<string, any> = {}
-      for (const r of (data ?? []) as any[]) byItem[r.item_id] = r
-      const byId: Record<string, any> = {}
-      for (const it of items) byId[it.id] = it
-      const out: PurchaseAlert[] = []
-      for (const it of items) {
-        if ((it.group_type ?? 'B') !== 'A') continue
-        const r = byItem[it.id]; if (!r) continue
-        const g = ganttMap[it.id]
-        if (g?.actual_end) continue                                 // thi công đã nhập hàng
-        const steps: any[] = [
-          { kind: 'order', is_done: r.order_done, done_date: r.order_date },
-          { kind: 'delivery', is_done: r.delivery_done, done_date: r.delivery_date },
-        ]
-        const lead = r.lead_days ?? it.order_days ?? null
-        const info = purchaseInfo(steps as any, lead != null ? { make_days: lead, ship_days: 0 } : undefined, g)
-        if (info.state !== 'late' || info.deliveryDone) continue
-        const affected = deps.filter(d => d.depends_on_item_id === it.id && byId[d.item_id])
-          .map(d => ({ item: byId[d.item_id], start: ganttMap[d.item_id]?.plan_start ?? null }))
-          .sort((a, b) => (a.start ?? '9').localeCompare(b.start ?? '9'))
-        out.push({ item: it, info, affected })
-      }
-      out.sort((a, b) => Math.max(b.info.lateOrderDays, b.info.lateDeliveryDays) - Math.max(a.info.lateOrderDays, a.info.lateDeliveryDays))
-      setAlerts(out)
-    })
-  }, [projectId, enabled, items, ganttMap, deps])
-  return alerts
+export function usePurchaseAlerts(enabled: boolean, items: any[], progressMap: Record<string, any>,
+  ganttMap: Record<string, any>, deps: any[]) {
+  return useMemo(() => {
+    if (!enabled || !items.length) return [] as PurchaseAlert[]
+    const byId: Record<string, any> = {}
+    for (const it of items) byId[it.id] = it
+    const out: PurchaseAlert[] = []
+    for (const it of items) {
+      if ((it.group_type ?? 'B') !== 'A') continue
+      const g = ganttMap[it.id]
+      const info = purchaseInfo(stateFromProgress(it, progressMap, g), g)
+      if (info.state !== 'late') continue
+      const affected = deps.filter(d => d.depends_on_item_id === it.id && byId[d.item_id])
+        .map(d => ({ item: byId[d.item_id], start: ganttMap[d.item_id]?.plan_start ?? null }))
+        .sort((a, b) => (a.start ?? '9').localeCompare(b.start ?? '9'))
+      out.push({ item: it, info, affected })
+    }
+    const sev = (x: PurchaseAlert) => Math.max(x.info.lateArriveDays, x.info.lateOrderDays)
+    return out.sort((a, b) => sev(b) - sev(a))
+  }, [enabled, items, progressMap, ganttMap, deps])
 }
 
 export default function PurchaseAlerts({ alerts, light }: { alerts: PurchaseAlert[]; light?: boolean }) {
@@ -51,7 +38,7 @@ export default function PurchaseAlerts({ alerts, light }: { alerts: PurchaseAler
       {alerts.map(a => (
         <div key={a.item.id} style={{ fontSize: 11, color: tx, marginBottom: 5, lineHeight: 1.45 }}>
           <b>{a.item.name}</b> — <span style={{ color: red, fontWeight: 700 }}>{a.info.label}</span>
-          <span style={{ color: sub }}> · cần giao {fmtVN(a.info.need)}{a.info.expected && a.info.expected !== a.info.need ? ` · dự kiến ${fmtVN(a.info.expected)}` : ''}</span>
+          <span style={{ color: sub }}> · cần hàng {fmtVN(a.info.need)}{a.info.eta ? ` · hàng tới dự kiến ${fmtVN(a.info.eta)}` : ''}</span>
           {a.affected.length > 0 && (
             <div style={{ fontSize: 10, color: sub }}>
               ⚠️ Có thể ảnh hưởng: {a.affected.map(x => `${x.item.name}${x.start ? ` (BĐ ${fmtVN(x.start)})` : ''}`).join(', ')}

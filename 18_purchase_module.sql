@@ -29,3 +29,11 @@
 -- Đắk Lắk-1, Đắk Lắk-2: purchase_sync = false (anh Hưng tự bật sau khi kiểm tra)
 -- Bảo mật: thu hồi quyền gọi trực tiếp các hàm nội bộ (purchase_sync_item, material_sync_steps, các hàm trigger);
 -- các RPC mua hàng không cho tài khoản chưa đăng nhập (anon) gọi.
+
+-- 07/12 chiều — migration purchase_standard_six_steps (chuẩn hoá):
+--   Vật tư (thi công) 6 bước: Lập danh sách 5 · Đặt hàng 5 · Tạm ứng 0 · Thanh toán 0 · Giao hàng 15 · Kiểm tra & nhập hàng 75
+--   (sao lưu: backups.steps_a_20261207b, backups.progress_a_20261207b, backups.purchase_steps_20261207)
+--   Mua hàng 5 bước cố định (kind: list/order/advance/payment/delivery), bỏ quy trình mẫu & thời gian gia công.
+--   purchase_set(pid, item, kind, done, transport): ngày = hôm nay; Giao hàng bắt buộc thời gian vận chuyển.
+--   gantt_dates.purchase_eta = ngày tick Giao hàng + vận chuyển → trạng thái dự án / link CĐT.
+--   Thi công nhập lại "Ngày đặt hàng (KH)" + "Ngày cần hàng tại dự án".
