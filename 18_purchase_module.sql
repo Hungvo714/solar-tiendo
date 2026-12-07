@@ -37,3 +37,5 @@
 --   purchase_set(pid, item, kind, done, transport): ngày = hôm nay; Giao hàng bắt buộc thời gian vận chuyển.
 --   gantt_dates.purchase_eta = ngày tick Giao hàng + vận chuyển → trạng thái dự án / link CĐT.
 --   Thi công nhập lại "Ngày đặt hàng (KH)" + "Ngày cần hàng tại dự án".
+-- migration purchase_delivery_pick_date: tick Giao hàng → chọn thẳng NGÀY HÀNG TỚI dự án (purchase_steps.eta_date),
+--   không dùng số ngày vận chuyển nữa; purchase_set(pid, item, kind, done, p_eta date).

@@ -4,7 +4,7 @@ import BrandLogo from '@/components/BrandLogo'
 import MaterialsExcel from '@/components/MaterialsExcel'
 import { supabase } from '@/lib/supabase'
 import { getItemsForProject, getSubItems, getProgress } from '@/lib/queries'
-import { fmtVN, addDays, diffDays } from '@/lib/schedule'
+import { fmtVN, diffDays } from '@/lib/schedule'
 import { todayVN, fmtQty } from '@/lib/qty'
 import { purchaseInfo, PState, Kind, KINDS, KIND_STEP_NAME, STATE_COLOR, PurchaseInfo } from '@/lib/purchase'
 
@@ -33,7 +33,7 @@ export default function PurchasePage() {
   const [loading, setLoading] = useState(true)
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [filter, setFilter] = useState<'todo' | 'all' | 'done'>('todo')
-  const [ship, setShip] = useState<{ itemId: string; days: string } | null>(null)
+  const [ship, setShip] = useState<{ itemId: string; date: string } | null>(null)
   const today = todayVN()
 
   useEffect(() => {
@@ -81,15 +81,15 @@ export default function PurchasePage() {
 
   const stateOf = (itemId: string): PState => {
     const o: PState = {}
-    for (const r of rows) if (r.item_id === itemId) o[r.kind as Kind] = { done: r.is_done, date: r.done_date, transport: r.transport_days }
+    for (const r of rows) if (r.item_id === itemId) o[r.kind as Kind] = { done: r.is_done, date: r.done_date, eta: r.eta_date }
     return o
   }
   const infos = useMemo(() => Object.fromEntries(items.map(it =>
     [it.id, purchaseInfo(stateOf(it.id), gantt[it.id], today)])) as Record<string, PurchaseInfo>, [items, rows, gantt])
 
-  async function setStep(itemId: string, kind: Kind, done: boolean, transport?: number) {
+  async function setStep(itemId: string, kind: Kind, done: boolean, eta?: string) {
     setBusy(true)
-    const { error } = await supabase.rpc('purchase_set', { pid, p_item: itemId, p_kind: kind, p_done: done, p_transport: transport ?? null })
+    const { error } = await supabase.rpc('purchase_set', { pid, p_item: itemId, p_kind: kind, p_done: done, p_eta: eta ?? null })
     setBusy(false)
     if (error) return alert('Lỗi: ' + error.message)
     loadAll()
@@ -98,11 +98,11 @@ export default function PurchasePage() {
     if (!canEdit || busy) return
     const cur = stateOf(it.id)[kind]
     if (cur?.done) {
-      if (kind === 'delivery') { setShip({ itemId: it.id, days: String(cur.transport ?? '') }); return }
+      if (kind === 'delivery') { setShip({ itemId: it.id, date: cur.eta ?? '' }); return }
       if (!confirm(`Bỏ tick "${KIND_STEP_NAME[kind]}" của ${it.name}?`)) return
       setStep(it.id, kind, false); return
     }
-    if (kind === 'delivery') { setShip({ itemId: it.id, days: '' }); return }
+    if (kind === 'delivery') { setShip({ itemId: it.id, date: '' }); return }
     setStep(it.id, kind, true)
   }
 
@@ -159,8 +159,7 @@ export default function PurchasePage() {
   const shipItem = ship ? items.find(i => i.id === ship.itemId) : null
   const shipInfo = ship ? infos[ship.itemId] : null
   const shipDone = ship ? !!stateOf(ship.itemId).delivery?.done : false
-  const shipFrom = ship && shipDone ? (stateOf(ship.itemId).delivery?.date ?? today) : today
-  const shipEta = ship && ship.days !== '' ? addDays(shipFrom, Math.max(0, parseInt(ship.days) || 0)) : null
+  const shipEta = ship && ship.date ? ship.date : null
   const shipLate = !!(shipEta && shipInfo?.need && shipEta > shipInfo.need)
 
   return (
@@ -262,13 +261,13 @@ export default function PurchasePage() {
                 <div style={{ fontSize: 10, color: C.sub, marginTop: 3, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                   <span>Đặt hàng KH: <b style={{ color: '#60a5fa' }}>{fmtVN(f.orderPlan)}</b></span>
                   <span>Cần hàng tại dự án: <b style={{ color: '#fbbf24' }}>{fmtVN(f.need)}</b></span>
-                  {f.eta && <span>Hàng tới dự kiến: <b style={{ color: f.lateArriveDays ? '#FF8888' : '#4ade80' }}>{fmtVN(f.eta)}</b> ({f.transport ?? 0} ngày vận chuyển)</span>}
+                  {f.eta && <span>Hàng tới dự án: <b style={{ color: f.lateArriveDays ? '#FF8888' : '#4ade80' }}>{fmtVN(f.eta)}</b></span>}
                   {f.received && <span style={{ color: '#4ade80' }}>✓ Thi công đã nhập hàng</span>}
                 </div>
                 <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                   {KINDS.map((k, i) => {
                     const st = ps[k.kind], done = !!st?.done
-                    const late = (k.kind === 'order' && f.lateOrderDays > 0) || (k.kind === 'delivery' && f.lateArriveDays > 0)
+                    const late = (k.kind === 'order' && !f.ordered && f.lateOrderDays > 0) || (k.kind === 'delivery' && f.lateArriveDays > 0)
                     return (
                       <div key={k.kind} onClick={() => clickStep(it, k.kind)} title={done ? `Tick ngày ${fmtVN(st?.date)}` : undefined}
                         style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '5px 9px', borderRadius: 7,
@@ -277,7 +276,7 @@ export default function PurchasePage() {
                         <span style={{ width: 15, height: 15, borderRadius: 4, border: `1.5px solid ${done ? '#4ade80' : C.sub}`, display: 'inline-flex',
                           alignItems: 'center', justifyContent: 'center', fontSize: 10, color: '#4ade80' }}>{done && '✓'}</span>
                         <span style={{ color: done ? '#c8d8f0' : C.sub }}>{i + 1}. {k.label}</span>
-                        {done && <span style={{ fontSize: 9, color: C.sub }}>{fmtS(st?.date)}{k.kind === 'delivery' ? ` · 🚚 ${st?.transport ?? 0} ngày` : ''}</span>}
+                        {done && <span style={{ fontSize: 9, color: C.sub }}>{fmtS(st?.date)}{k.kind === 'delivery' && st?.eta ? ` · 🚚 tới ${fmtS(st.eta)}` : ''}</span>}
                       </div>
                     )
                   })}
@@ -300,18 +299,15 @@ export default function PurchasePage() {
           <div onClick={e => e.stopPropagation()} style={{ background: C.card, border: '1px solid #ffffff20', borderRadius: 12, padding: 16, width: '100%', maxWidth: 380 }}>
             <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>🚚 Giao hàng — {shipItem.name}</div>
             <div style={{ fontSize: 11, color: C.sub, marginBottom: 10 }}>
-              {shipDone ? `Đã tick giao ngày ${fmtVN(shipFrom)} — sửa thời gian vận chuyển:` : `Tick giao hàng hôm nay (${fmtVN(today)}). Thời gian vận chuyển tới dự án:`}
+              {shipDone ? 'Sửa ngày hàng tới dự án:' : 'Chọn ngày hàng tới dự án (ngày thực tế hoặc dự kiến):'}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <input autoFocus type="number" min={0} value={ship.days} onChange={e => setShip({ ...ship, days: e.target.value })} style={{ ...inp, width: 80, fontSize: 13 }} />
-              <span style={{ fontSize: 12 }}>ngày</span>
-            </div>
+            <input autoFocus type="date" value={ship.date} onChange={e => setShip({ ...ship, date: e.target.value })} style={{ ...inp, width: 170, fontSize: 13 }} />
             {shipEta && (
               <div style={{ fontSize: 12, marginTop: 10, padding: '8px 10px', borderRadius: 8,
                 background: shipLate ? '#FF888818' : '#4ade8014', color: shipLate ? '#FF8888' : '#4ade80' }}>
-                Hàng tới dự kiến: <b>{fmtVN(shipEta)}</b> · cần hàng {fmtVN(shipInfo.need)}
+                Hàng tới dự án: <b>{fmtVN(shipEta)}</b> · cần hàng {fmtVN(shipInfo.need)}
                 <div style={{ fontSize: 11, marginTop: 2 }}>
-                  {shipLate ? `⚠️ Trễ ${diffDays(shipInfo.need!, shipEta)} ngày — sẽ cảnh báo lên tiến độ tổng. Rút ngắn thời gian vận chuyển để kịp.` : '✅ Kịp tiến độ'}
+                  {shipLate ? `⚠️ Trễ ${diffDays(shipInfo.need!, shipEta)} ngày — sẽ cảnh báo lên tiến độ tổng. Đẩy nhanh giao hàng để kịp.` : '✅ Kịp tiến độ'}
                 </div>
               </div>
             )}
@@ -322,9 +318,9 @@ export default function PurchasePage() {
               )}
               <div style={{ flex: 1 }} />
               <button onClick={() => setShip(null)} style={btn('transparent', C.sub, '#ffffff20')}>Huỷ</button>
-              <button disabled={ship.days === '' || busy}
-                onClick={() => { setStep(ship.itemId, 'delivery', true, Math.max(0, parseInt(ship.days) || 0)); setShip(null) }}
-                style={btn(ship.days === '' ? '#334' : '#0e7c6b', '#fff')}>✓ Xác nhận</button>
+              <button disabled={!ship.date || busy}
+                onClick={() => { setStep(ship.itemId, 'delivery', true, ship.date); setShip(null) }}
+                style={btn(!ship.date ? '#334' : '#0e7c6b', '#fff')}>✓ Xác nhận</button>
             </div>
           </div>
         </div>
@@ -377,7 +373,7 @@ function ItemDetail({ subs, logs, names, canEdit, onSaveSub, onDelSub }: {
           <div key={l.id} style={{ fontSize: 10, color: C.sub, marginTop: 3 }}>
             {new Date(l.at).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
             {' · '}<b style={{ color: '#c8d8f0' }}>{names[l.user_id] ?? 'Hệ thống'}</b>{' · '}{l.action}
-            {l.detail?.transport != null && <span> — vận chuyển {l.detail.transport_from != null && l.detail.transport_from !== l.detail.transport ? `${l.detail.transport_from} → ` : ''}{l.detail.transport} ngày</span>}
+            {l.detail?.eta && <span> — hàng tới {l.detail.eta_from && l.detail.eta_from !== l.detail.eta ? `${fmtVN(l.detail.eta_from)} → ` : ''}{fmtVN(l.detail.eta)}</span>}
           </div>
         ))}
       </div>

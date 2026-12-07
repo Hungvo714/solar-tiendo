@@ -1,8 +1,8 @@
 // PHÂN HỆ MUA HÀNG — 5 bước chuẩn (bước 6 "Kiểm tra & nhập hàng" do thi công tick)
 //   Ngày đặt hàng KH  = BĐ kế hoạch của hạng mục vật tư (thi công nhập)
 //   Ngày cần hàng     = HT kế hoạch của hạng mục vật tư (thi công nhập)
-//   Hàng tới dự kiến  = ngày tick "Giao hàng" + thời gian vận chuyển (mua hàng chọn)
-import { addDays, diffDays } from './schedule'
+//   Hàng tới dự kiến  = ngày hàng tới dự án mua hàng chọn khi tick "Giao hàng"
+import { diffDays } from './schedule'
 import { todayVN } from './qty'
 
 export type Kind = 'list' | 'order' | 'advance' | 'payment' | 'delivery'
@@ -16,12 +16,12 @@ export const KINDS: { kind: Kind; label: string; short: string }[] = [
 export const KIND_STEP_NAME: Record<Kind, string> = {
   list: 'Lập danh sách', order: 'Đặt hàng', advance: 'Tạm ứng', payment: 'Thanh toán', delivery: 'Giao hàng',
 }
-export type PState = Partial<Record<Kind, { done: boolean; date: string | null; transport?: number | null }>>
+export type PState = Partial<Record<Kind, { done: boolean; date: string | null; eta?: string | null }>>
 
 export type PurchaseInfo = {
   orderPlan: string | null; need: string | null
   ordered: boolean; orderDate: string | null
-  delivered: boolean; deliveryDate: string | null; transport: number | null
+  delivered: boolean; deliveryDate: string | null
   received: boolean; eta: string | null
   lateOrderDays: number            // đặt hàng trễ (đang trễ hoặc đã đặt muộn hơn KH)
   lateArriveDays: number           // hàng tới dự kiến trễ so với ngày cần
@@ -35,9 +35,8 @@ export function purchaseInfo(ps: PState, gantt: any, today = todayVN()): Purchas
   const ordered = !!ps.order?.done, delivered = !!ps.delivery?.done
   const orderDate = ordered ? ps.order?.date ?? null : null
   const deliveryDate = delivered ? ps.delivery?.date ?? null : null
-  const transport = delivered ? (ps.delivery?.transport ?? null) : null
   const received = !!gantt?.actual_end
-  const eta = delivered && deliveryDate ? addDays(deliveryDate, transport ?? 0) : null
+  const eta = delivered ? (ps.delivery?.eta ?? gantt?.purchase_eta ?? null) : null
 
   let lateOrderDays = 0
   if (orderPlan) {
@@ -54,9 +53,9 @@ export function purchaseInfo(ps: PState, gantt: any, today = todayVN()): Purchas
   let state: PurchaseInfo['state'] = 'ok', label = ''
   if (received) { state = 'done'; label = 'Đã nhập hàng tại dự án' }
   else if (!need) { state = 'nodate'; label = 'Thi công chưa có ngày cần hàng' }
-  else if (lateArriveDays > 0) { state = 'late'; label = delivered ? `Hàng tới dự kiến trễ ${lateArriveDays} ngày` : `Trễ giao hàng ${lateArriveDays} ngày` }
+  else if (lateArriveDays > 0) { state = 'late'; label = delivered ? `Hàng tới trễ ${lateArriveDays} ngày` : `Trễ giao hàng ${lateArriveDays} ngày` }
   else if (!ordered && lateOrderDays > 0) { state = 'late'; label = `Trễ đặt hàng ${lateOrderDays} ngày` }
-  else if (delivered) { state = 'ok'; label = `Đang giao · tới ${fmt(eta)}` }
+  else if (delivered) { state = 'ok'; label = `Giao hàng · tới ${fmt(eta)}` }
   else if (!ordered && orderPlan) {
     const left = diffDays(today, orderPlan)
     state = left <= 7 ? 'warn' : 'ok'
@@ -66,7 +65,7 @@ export function purchaseInfo(ps: PState, gantt: any, today = todayVN()): Purchas
     state = left <= 3 ? 'warn' : 'ok'
     label = `Đã đặt · còn ${left} ngày tới ngày cần hàng`
   }
-  return { orderPlan, need, ordered, orderDate, delivered, deliveryDate, transport, received, eta,
+  return { orderPlan, need, ordered, orderDate, delivered, deliveryDate, received, eta,
            lateOrderDays, lateArriveDays, pay, state, label }
 }
 
@@ -78,8 +77,7 @@ export function stateFromProgress(item: any, progressMap: Record<string, any>, g
     const p = st ? progressMap[st.id] : null
     out[k.kind] = { done: !!p?.is_done, date: p?.done_at ? String(p.done_at).slice(0, 10) : null }
   }
-  if (out.delivery?.done && gantt?.purchase_eta && out.delivery.date)
-    out.delivery.transport = diffDays(out.delivery.date, gantt.purchase_eta)
+  if (out.delivery?.done) out.delivery.eta = gantt?.purchase_eta ?? null
   return out
 }
 

@@ -38,7 +38,7 @@ export default function PurchaseAlerts({ alerts, light }: { alerts: PurchaseAler
       {alerts.map(a => (
         <div key={a.item.id} style={{ fontSize: 11, color: tx, marginBottom: 5, lineHeight: 1.45 }}>
           <b>{a.item.name}</b> — <span style={{ color: red, fontWeight: 700 }}>{a.info.label}</span>
-          <span style={{ color: sub }}> · cần hàng {fmtVN(a.info.need)}{a.info.eta ? ` · hàng tới dự kiến ${fmtVN(a.info.eta)}` : ''}</span>
+          <span style={{ color: sub }}> · cần hàng {fmtVN(a.info.need)}{a.info.eta ? ` · hàng tới ${fmtVN(a.info.eta)}` : ''}</span>
           {a.affected.length > 0 && (
             <div style={{ fontSize: 10, color: sub }}>
               ⚠️ Có thể ảnh hưởng: {a.affected.map(x => `${x.item.name}${x.start ? ` (BĐ ${fmtVN(x.start)})` : ''}`).join(', ')}
