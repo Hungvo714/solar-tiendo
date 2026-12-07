@@ -7,6 +7,7 @@ import type { Item, Progress, Zone, GanttDate, Project } from '@/lib/supabase'
 import { getZones, numberItems } from '@/lib/queries'
 import { computeProjectStatus } from '@/lib/status'
 import { StatusField, LateItems, RecoveryPlan } from '@/components/ProjectStatus'
+import { qtyItemForecast } from '@/components/Qty'
 
 export default function PublicViewPage() {
   const [project,     setProject]     = useState<Project | null>(null)
@@ -18,6 +19,8 @@ export default function PublicViewPage() {
   const [notFound,    setNotFound]    = useState(false)
   const [netError,    setNetError]    = useState(false)
   const [deps,        setDeps]        = useState<any[]>([])
+  const [qtyLogs,     setQtyLogs]     = useState<any[]>([])
+  const [subById,     setSubById]     = useState<Record<string, any>>({})
 
   useEffect(() => {
     const parts = window.location.pathname.split('/')
@@ -54,6 +57,10 @@ export default function PublicViewPage() {
       // Điều kiện liên quan (chỉ giữ giữa các mục đang hiển thị)
       const ids = new Set((it as any[]).map(x => x.id))
       setDeps((((shared as any).deps ?? []) as any[]).filter(d => ids.has(d.item_id) && ids.has(d.depends_on_item_id)))
+      setQtyLogs((((shared as any).qty_logs ?? []) as any[]).map(l => ({ ...l, qty: Number(l.qty) })))
+      const sb: Record<string, any> = {}
+      for (const x of ((shared as any).sub_items ?? []) as any[]) sb[x.id] = x
+      setSubById(sb)
       setLoading(false)
     }
     load()
@@ -125,7 +132,8 @@ export default function PublicViewPage() {
   })
 
   const circ = 2*Math.PI*26, dash = circ*tp
-  const pStatus = computeProjectStatus(items as any[], progressMap, ganttMap, deps)
+  const pStatus = computeProjectStatus(items as any[], progressMap, ganttMap, deps,
+    qtyItemForecast(items as any[], qtyLogs, ganttMap, subById))
 
   return (
     <div style={{ minHeight:'100vh', background:'#0a0f1e', color:'#e8eaf0',

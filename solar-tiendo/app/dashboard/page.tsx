@@ -6,7 +6,7 @@ import { itemPct, zonePct, totalPct, fp, statusOf, elapsedDays, getProjectDates 
 import type { Item, Progress, Zone, GanttDate, Project } from '@/lib/supabase'
 import { getItemsForProject, getZones, getProgress, getGanttDates, getQtyLogs, getSubItemsById, getProjectDependencies } from '@/lib/queries'
 import type { QtyLog } from '@/lib/queries'
-import { QtyReport, buildQtyRows } from '@/components/Qty'
+import { QtyReport, buildQtyRows, qtyItemForecast } from '@/components/Qty'
 import { computeProjectStatus } from '@/lib/status'
 import { statusText, LateItems, RecoveryPlan } from '@/components/ProjectStatus'
 
@@ -66,7 +66,8 @@ export default function DashboardPage() {
 
   const tp    = totalPct(items, progressMap)
   const { elapsedDays: el, totalDays: total } = getProjectDates(items as any[], ganttMap)
-  const pStatus = computeProjectStatus(items as any[], progressMap as any, ganttMap, deps)
+  const pStatus = computeProjectStatus(items as any[], progressMap as any, ganttMap, deps,
+    qtyItemForecast(items as any[], qtyLogs, ganttMap, subById))
   const pst = statusText(pStatus)
   const today = new Date().toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric'})
   const circ  = 2*Math.PI*22, dash = circ*tp

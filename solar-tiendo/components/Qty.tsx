@@ -384,6 +384,20 @@ export function buildQtyRows(items: any[], logs: QtyLog[], ganttMap: Record<stri
   return rows
 }
 
+// Ngày dự kiến xong của HẠNG MỤC theo năng suất thực tế 7 ngày (các bước đo khối lượng đang làm).
+// Chỉ trả về khi mọi dòng đang làm đều có năng suất > 0; còn lại để trạng thái dự án tính theo năng suất KH.
+export function qtyItemForecast(items: any[], logs: QtyLog[], ganttMap: Record<string, any>, subById: Record<string, any> = {}) {
+  const out: Record<string, string> = {}
+  const bad = new Set<string>()
+  for (const r of buildQtyRows(items, logs, ganttMap, subById)) {
+    const id = r.item.id
+    if (r.s.rate7 <= 0 || !r.s.forecast) { bad.add(id); continue }
+    if (!out[id] || r.s.forecast > out[id]) out[id] = r.s.forecast
+  }
+  for (const id of Array.from(bad)) delete out[id]
+  return out
+}
+
 export function QtyReport({ rows, light = false, title = '📏 Khối lượng đang thi công' }: { rows: QtyRow[]; light?: boolean; title?: string }) {
   if (!rows.length) return null
   const c = light

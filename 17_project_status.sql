@@ -6,3 +6,9 @@
 --             'item_id', d.item_id, 'depends_on_item_id', d.depends_on_item_id,
 --             'lag_days', coalesce(d.lag_days, 0), 'same_day', coalesce(d.same_day, false)))
 --             from public.project_item_dependencies d where d.project_id = pr.id), '[]'::jsonb),
+
+-- 07/12: get_shared_project trả thêm 'qty_logs' (step_id, sub_item_id, log_date, qty — không kèm ghi chú/người nhập),
+-- 'sub_items' (chỉ vật tư được chọn để đo khối lượng) và qty_total/qty_unit/qty_materials của từng bước
+-- → link CĐT dự báo ngày xong theo năng suất thực tế 7 ngày (migration shared_project_include_qty).
+-- Đắk Lắk-1/2: gia cố mái — trọng số Thi công 10→60, Kiểm tra hoàn thiện 60→10
+--   (sao lưu: backups.step_settings_dl12_20261207). Rail chờ gia cố mái (không cùng ngày).

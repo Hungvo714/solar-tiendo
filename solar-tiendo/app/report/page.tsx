@@ -7,7 +7,7 @@ import { itemPct, zonePct, totalPct, fp, statusOf, getProjectDates } from '@/lib
 import type { Item, Progress, Zone, GanttDate, Project } from '@/lib/supabase'
 import { getItemsForProject, getSubItems, getZones, getProgress, getGanttDates, getQtyLogs, getSubItemsById, getProjectDependencies } from '@/lib/queries'
 import type { QtyLog } from '@/lib/queries'
-import { QtyReport, buildQtyRows } from '@/components/Qty'
+import { QtyReport, buildQtyRows, qtyItemForecast } from '@/components/Qty'
 import OrderReport from '@/components/OrderReport'
 import { computeProjectStatus } from '@/lib/status'
 import { statusText, LateItems, RecoveryPlan } from '@/components/ProjectStatus'
@@ -212,7 +212,8 @@ export default function ReportPage() {
   const today = new Date().toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric'})
   const { startDate: projStart, endDate: projEnd, totalDays: projTotal,
           elapsedDays: projElapsed } = getProjectDates(items as any[], ganttMap)
-  const pStatus = computeProjectStatus(items as any[], progressMap as any, ganttMap as any, deps)
+  const pStatus = computeProjectStatus(items as any[], progressMap as any, ganttMap as any, deps,
+    qtyItemForecast(items as any[], qtyLogs, ganttMap as any, subById))
   const pst = statusText(pStatus)
 
   const printStyle = `

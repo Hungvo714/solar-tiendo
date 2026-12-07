@@ -50,7 +50,7 @@ export type ProjectStatus = {
 const maxD = (...a: (string | null | undefined)[]) => a.filter(Boolean).sort().pop() as string | undefined
 
 export function computeProjectStatus(items: any[], progressMap: Record<string, any>,
-  ganttMap: Record<string, any>, deps: Dep[], today = todayVN()): ProjectStatus {
+  ganttMap: Record<string, any>, deps: Dep[], qtyForecast: Record<string, string> = {}, today = todayVN()): ProjectStatus {
 
   const byId: Record<string, any> = {}
   for (const it of items) byId[it.id] = it
@@ -63,7 +63,7 @@ export function computeProjectStatus(items: any[], progressMap: Record<string, a
   }
 
   // ---- thông tin cơ bản từng mục
-  type Info = { done: boolean; skip: boolean; pct: number; ps?: string; pe?: string; dur: number; rem: number; isA: boolean; ordered: boolean }
+  type Info = { done: boolean; skip: boolean; pct: number; ps?: string; pe?: string; dur: number; rem: number; isA: boolean; ordered: boolean; byQty: boolean }
   const info: Record<string, Info> = {}
   for (const it of items) {
     const g = ganttMap[it.id] ?? {}
@@ -74,8 +74,12 @@ export function computeProjectStatus(items: any[], progressMap: Record<string, a
     const dur = ps && pe ? Math.max(1, diffDays(ps, pe) + 1) : 0
     const done = pct >= 1 || !!g.actual_end
     const ordered = isA ? !!orderInfo(it, progressMap, ganttMap, today)?.ordered : false
-    const rem = done ? 0 : isA ? (ordered ? 0 : dur) : Math.max(1, Math.ceil(dur * (1 - pct) - 1e-9))
-    info[it.id] = { done, skip: na || !ps || !pe, pct, ps, pe, dur, rem, isA, ordered }
+    // Đang làm + có nhập khối lượng → số ngày còn lại theo năng suất THỰC TẾ 7 ngày (giống bảng Khối lượng)
+    const qf = !done && !isA && (pct > 0 || g.actual_start) ? qtyForecast[it.id] : undefined
+    const rem = done ? 0 : isA ? (ordered ? 0 : dur)
+      : qf ? Math.max(1, diffDays(today, qf) + 1)
+      : Math.max(1, Math.ceil(dur * (1 - pct) - 1e-9))
+    info[it.id] = { done, skip: na || !ps || !pe, pct, ps, pe, dur, rem, isA, ordered, byQty: !!qf }
   }
 
   // ---- COD kế hoạch
@@ -114,7 +118,7 @@ export function computeProjectStatus(items: any[], progressMap: Record<string, a
         const s = maxD(today, depMin)!
         fs[id] = g.actual_start ?? f.ps!
         const e = addDays(s, Math.ceil(f.rem / k) - 1)
-        fe[id] = k > 1 ? e : maxD(f.pe, e)!
+        fe[id] = k > 1 || f.byQty ? e : maxD(f.pe, e)!
       } else {
         const s = k > 1 ? maxD(today, depMin)! : maxD(f.ps, today, depMin)!
         fs[id] = s; fe[id] = addDays(s, Math.ceil(f.dur / k) - 1)
@@ -146,7 +150,7 @@ export function computeProjectStatus(items: any[], progressMap: Record<string, a
     const started = f.pct > 0 || !!g.actual_start
     let reason: string
     if (f.isA) reason = f.ordered ? 'Đã đặt hàng, chưa có hàng' : `Chưa đặt hàng (KH đặt ${fmtS(f.ps!)})`
-    else if (started) reason = f.pe! < today ? 'Quá hạn hoàn thành' : 'Đang làm chậm so với kế hoạch'
+    else if (started) reason = f.pe! < today ? 'Quá hạn hoàn thành' : f.byQty ? 'Đang làm chậm (theo năng suất thực tế 7 ngày)' : 'Đang làm chậm so với kế hoạch'
     else if (f.ps! < today) reason = `Chưa bắt đầu (KH bắt đầu ${fmtS(f.ps!)})`
     else reason = 'Bị dời do hạng mục trước chậm'
     late.push({ item: it, pct: f.pct, planStart: f.ps!, planEnd: f.pe!, forecastEnd: fe[it.id], days: diffDays(f.pe!, fe[it.id]), reason })
