@@ -39,6 +39,7 @@ export async function POST(req: Request) {
     const email    = String(body.email ?? '').trim().toLowerCase()
     const password = String(body.password ?? '')
     const role     = String(body.role ?? 'editor')
+    const module   = body.module === 'muahang' ? 'muahang' : 'thicong'
     const projectId = body.projectId ? String(body.projectId) : null
     const fullName = body.fullName ? String(body.fullName).trim() : null
     const phone    = body.phone ? String(body.phone).trim() : null
@@ -59,7 +60,7 @@ export async function POST(req: Request) {
     await admin.from('profiles').upsert({ id: uid, email, full_name: fullName, phone, company, status: 'approved' })
     if (projectId) {
       const { error: mErr } = await admin.from('project_members')
-        .upsert({ project_id: projectId, user_id: uid, role }, { onConflict: 'project_id,user_id' })
+        .upsert({ project_id: projectId, user_id: uid, role, module }, { onConflict: 'project_id,user_id' })
       if (mErr) return err('Đã tạo tài khoản nhưng lỗi gán dự án: ' + mErr.message, 500)
     }
     return NextResponse.json({ userId: uid, email })

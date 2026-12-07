@@ -357,7 +357,7 @@ export default function PublicViewPage() {
                           overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{z?.label}</span>
                         <span style={{ fontSize:10, fontFamily:'monospace', textAlign:'center', fontWeight:700,
                           color: pct>=1?'#4ade80':pct>0?'#fbbf24':'#8899bb' }}>{fp(pct)}</span>
-                        <span style={{ fontSize:9, color:'#8899bb', textAlign:'center' }}>{fmtD(g?.plan_start)}</span>
+                        <span style={{ fontSize:9, color:'#8899bb', textAlign:'center' }}>{it.group_type === 'A' ? '—' : fmtD(g?.plan_start)}</span>
                         <span style={{ fontSize:9, color:'#60a5fa', textAlign:'center' }}>{fmtD(g?.plan_end)}</span>
                         <span style={{ fontSize:9, textAlign:'center',
                           color: pct>=1?'#4ade80':pct>0?'#fbbf24':'#8899bb' }}>{st.l}</span>
@@ -460,7 +460,7 @@ export default function PublicViewPage() {
                       <span style={{ fontSize:11, color:'#c8d8f0',
                         overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{it.name}</span>
                       <span style={{ fontSize:9, color:z?.color }}>{z?.label}</span>
-                      <span style={{ fontSize:9, color:'#8899bb', textAlign:'center' }}>{fmtD(g?.plan_start)}</span>
+                      <span style={{ fontSize:9, color:'#8899bb', textAlign:'center' }}>{it.group_type === 'A' ? '—' : fmtD(g?.plan_start)}</span>
                       <span style={{ fontSize:9, color:'#60a5fa', textAlign:'center' }}>{fmtD(g?.plan_end)}</span>
                     </div>
                   )

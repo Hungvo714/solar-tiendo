@@ -1,5 +1,6 @@
 'use client'
 import React from 'react'
+import { guardThiCong } from '@/lib/guard'
 import BrandLogo from '@/components/BrandLogo'
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
@@ -46,6 +47,7 @@ export default function ReportPage() {
     if (!pid) { window.location.href = '/projects'; return }
     setProjectId(pid)
     async function load() {
+      if (!(await guardThiCong(pid))) return
       const [{ data: proj }, z, it, pr, gd, ql, sb] = await Promise.all([
         supabase.from('projects').select('*').eq('id', pid).single(),
         getZones(), getItemsForProject(pid), getProgress(pid), getGanttDates(pid), getQtyLogs(pid), getSubItemsById(pid),

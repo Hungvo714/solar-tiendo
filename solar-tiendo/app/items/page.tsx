@@ -33,10 +33,10 @@ const GROUP: Record<string, { l: string; c: string }> = {
 }
 const STEP_PRESET: Record<string, Step[]> = {
   A: [
-    { name:'Lập danh sách & đặt hàng', weight:3 },
-    { name:'Vận chuyển đến công trình', weight:3 },
-    { name:'Kiểm đếm & nghiệm thu vật tư', weight:4 },
-    { name:'Nhập kho / sắp xếp tại công trình', weight:90 },
+    // Vật tư: 2 bước đầu tự cập nhật theo bộ phận Mua hàng (khi bật đồng bộ)
+    { name:'Đặt hàng', weight:5 },
+    { name:'Giao hàng', weight:15 },
+    { name:'Kiểm tra & nhập hàng', weight:80 },
   ],
   B: [
     { name:'Chuẩn bị / vận chuyển vật tư đến vị trí', weight:10 },

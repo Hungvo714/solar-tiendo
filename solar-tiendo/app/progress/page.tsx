@@ -1,5 +1,6 @@
 'use client'
 import BrandLogo from '@/components/BrandLogo'
+import { guardThiCong } from '@/lib/guard'
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { itemPct, fp, statusOf } from '@/lib/calc'
@@ -60,6 +61,7 @@ export default function ProgressPage() {
     if (!pid) { window.location.href = '/projects'; return }
     setProjectId(pid)
     async function load() {
+      if (!(await guardThiCong(pid))) return
       const { data: { user } } = await supabase.auth.getUser()
       const [{ data: proj }, z, it, pr, gd, { data: memberData }, ql, { data: sup }, { data: au }] = await Promise.all([
         supabase.from('projects').select('*').eq('id', pid).single(),
@@ -207,6 +209,15 @@ export default function ProgressPage() {
         is_done: newDone, is_na: false } as Progress
     }))
     await upsertProgress(projectId, stepId, newDone)
+
+    // Vật tư: tick "Kiểm tra & nhập hàng" (bước cuối) → ghi ngày nhập hàng thực tế = hôm nay (nếu chưa có)
+    if (newDone && item?.group_type === 'A') {
+      const st = item.steps ?? []
+      if (st.length && st[st.length - 1].id === stepId && !(ganttMap[item.id] as any)?.actual_end) {
+        const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
+        await applyDates({ [item.id]: { actual_end: today } })
+      }
+    }
 
     // Tick xong bước cuối của mục thi công (B/C) → tự đánh dấu xong vật tư mà mục đó chờ.
     // KHÔNG tự ghi ngày có hàng thực tế (người dùng nhập ngày thật).
@@ -454,44 +465,22 @@ export default function ProgressPage() {
         {/* Body */}
         {open && (
           <div style={{ borderTop:`1px solid ${z?.color ?? '#ffffff15'}`, padding:12 }}>
-            {/* Vật tư (nhóm A): số ngày gia công / giao hàng */}
-            {(item as any).group_type === 'A' && !isViewer && (
-              <div style={{ display:'flex', alignItems:'center', gap:8, flexWrap:'wrap',
-                marginBottom:8, padding:'6px 10px', borderRadius:7,
-                background:'#fbbf2410', border:'1px solid #fbbf2430' }}>
-                <span style={{ fontSize:10, color:'#fbbf24' }}>⏱️ Gia công / giao hàng:</span>
-                <input type="number" min="0" max="180"
-                  value={(item as any).order_days ?? 7}
-                  onChange={e => {
-                    const days = Math.max(0, parseInt(e.target.value) || 0)
-                    setItems(prev => prev.map(it =>
-                      it.id === item.id ? { ...it, order_days: days } as any : it
-                    ))
-                  }}
-                  onBlur={async e => {
-                    const days = Math.max(0, parseInt(e.target.value) || 0)
-                    // Lưu RIÊNG cho dự án này (không ảnh hưởng dự án khác)
-                    const { error } = await supabase.from('project_item_settings').upsert(
-                      { project_id: projectId, item_id: item.id, order_days: days, updated_at: new Date().toISOString() },
-                      { onConflict: 'project_id,item_id' })
-                    if (error) { alert('Lỗi lưu: ' + error.message); return }
-                    setItems(prev => prev.map(it =>
-                      it.id === item.id ? { ...it, order_days: days } as any : it
-                    ))
-                    // Ngày có hàng = ngày đặt hàng + số ngày (kế hoạch)
-                    await recalcMaterial({ ...item, order_days: days }, days)
-                  }}
-                  style={{ width:54, background:'#0a0f1e', border:'1px solid #fbbf2440',
-                    borderRadius:5, padding:'3px 6px', color:'#fbbf24',
-                    fontFamily:'monospace', fontSize:12, outline:'none', textAlign:'center' }}/>
-                <span style={{ fontSize:10, color:'#8899bb' }}>ngày</span>
-                {(ganttMap[item.id] as any)?.plan_start && (
-                  <span style={{ fontSize:10, color:'#8899bb' }}>
-                    · đặt {fmtVN((ganttMap[item.id] as any).plan_start)} → có hàng <b style={{ color:'#fbbf24' }}>{fmtVN((ganttMap[item.id] as any).plan_end)}</b>
-                  </span>
-                )}
-              </div>
-            )}
+            {/* Vật tư (nhóm A): hạn đặt hàng do bộ phận MUA HÀNG tính (gia công + vận chuyển) — chỉ xem */}
+            {(item as any).group_type === 'A' && (() => {
+              const g = ganttMap[item.id] as any
+              return (
+                <div style={{ display:'flex', alignItems:'center', gap:8, flexWrap:'wrap',
+                  marginBottom:8, padding:'6px 10px', borderRadius:7, fontSize:10,
+                  background:'#fbbf2410', border:'1px solid #fbbf2430', color:'#8899bb' }}>
+                  <span style={{ color:'#fbbf24' }}>🛒 Mua hàng:</span>
+                  {g?.plan_end
+                    ? <span>hạn đặt hàng <b style={{ color:'#fbbf24' }}>{fmtVN(g.plan_start)}</b>
+                        {' '}(gia công + vận chuyển {(item as any).order_days ?? '?'} ngày) → giao tới dự án <b style={{ color:'#fbbf24' }}>{fmtVN(g.plan_end)}</b></span>
+                    : <span>nhập <b>Ngày giao hàng tới dự án</b> bên dưới để bộ phận mua hàng có hạn đặt hàng</span>}
+                  {g?.actual_end && <span>· nhập hàng thực tế <b style={{ color:'#4ade80' }}>{fmtVN(g.actual_end)}</b></span>}
+                </div>
+              )
+            })()}
 
             {/* Điều kiện liên quan + cảnh báo thực tế */}
             {myDeps.length > 0 && (
@@ -519,7 +508,7 @@ export default function ProgressPage() {
             {/* Ngày (kế hoạch / thực tế) */}
             <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginBottom:10 }}>
               {(isA
-                ? [['plan_start','Đặt hàng (KH)'],['plan_end','Có hàng (KH)'],['actual_start','Đặt hàng thực tế'],['actual_end','Có hàng thực tế']]
+                ? [['plan_end','Ngày giao hàng tới dự án']]
                 : [['plan_start','BD Kế hoạch'],['plan_end','HT Kế hoạch'],['actual_start','BD Thực tế'],['actual_end','HT Thực tế']]
               ).map(([field, label]) => {
                 const val = (ganttMap[item.id] as any)?.[field] ?? ''
@@ -646,8 +635,9 @@ export default function ProgressPage() {
               <div style={{ marginTop:10 }}>
                 <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between',
                   marginBottom:6, paddingTop:8, borderTop:'1px solid #ffffff10' }}>
-                  <span style={{ fontSize:10, fontWeight:600, color:'#c0d0ef' }}>📦 Danh sách vật tư</span>
-                  {!isViewer && (
+                  <span style={{ fontSize:10, fontWeight:600, color:'#c0d0ef' }}>📦 Danh sách vật tư
+                    <span style={{ fontWeight:400, color:'#8899bb' }}> · do bộ phận Mua hàng cập nhật</span></span>
+                  {false && (
                     <button onClick={() => setEditSubItem({ itemId: item.id })}
                       style={{ fontSize:9, padding:'2px 8px', borderRadius:6, cursor:'pointer',
                         background:'#1a2d5a', border:'1px solid #4472C4', color:'#60a5fa',
@@ -655,7 +645,7 @@ export default function ProgressPage() {
                   )}
                 </div>
                 {(subItems[item.id] ?? []).length === 0 ? (
-                  <div style={{ fontSize:10, color:'#ffffff30', fontStyle:'italic' }}>Chưa có vật tư — thêm vật tư chính (vd Tấm pin 3.600 tấm) và vật tư phụ</div>
+                  <div style={{ fontSize:10, color:'#ffffff30', fontStyle:'italic' }}>Chưa có vật tư — bộ phận Mua hàng sẽ lập danh sách</div>
                 ) : (
                   <div style={{ display:'flex', flexDirection:'column', gap:3 }}>
                     {(subItems[item.id] ?? []).map((sub: any) => {
@@ -667,9 +657,9 @@ export default function ProgressPage() {
                           padding:'6px 9px', borderRadius:7,
                           background: sub.is_done ? '#1a3a1a' : '#ffffff06',
                           border:'1px solid #ffffff08' }}>
-                          <div onClick={() => !isViewer && toggleSubItem(item.id, sub.id, sub.is_done)}
+                          <div
                             style={{ width:16, height:16, borderRadius:4, flexShrink:0,
-                              cursor: isViewer ? 'not-allowed' : 'pointer',
+                              cursor: 'default',
                               border:`1.5px solid ${sub.is_done ? '#4ade80' : '#8899bb'}`,
                               background: sub.is_done ? '#1a3a1a' : 'transparent',
                               display:'flex', alignItems:'center', justifyContent:'center',
@@ -686,7 +676,7 @@ export default function ProgressPage() {
                               {new Date(needDate).toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit'})}
                             </span>
                           )}
-                          {!isViewer && (
+                          {false && (
                             <>
                               <button onClick={() => setEditSubItem({ itemId: item.id, sub })}
                                 style={{ fontSize:9, padding:'1px 5px', borderRadius:5, cursor:'pointer',
@@ -936,7 +926,7 @@ export default function ProgressPage() {
           )}
           <MaterialsExcel projectId={projectId} projectName={project?.name ?? ''}
             matItems={items.filter((i: any) => i.group_type === 'A')} subItems={subItems}
-            canEdit={!isViewer || isSuper} onApplied={reloadMaterials} />
+            canEdit={false} onApplied={reloadMaterials} />
           <div style={{ flex:1 }} />
         {isSuper && (
           <div style={{ display:'flex', justifyContent:'flex-end' }}>

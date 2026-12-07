@@ -1,5 +1,6 @@
 'use client'
 import BrandLogo from '@/components/BrandLogo'
+import { guardThiCong } from '@/lib/guard'
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { itemPct, elapsedDays, getProjectDates } from '@/lib/calc'
@@ -35,6 +36,7 @@ export default function GanttPage() {
     if (!pid) { window.location.href = '/projects'; return }
     setProjectId(pid)
     async function load() {
+      if (!(await guardThiCong(pid))) return
       const [{ data: proj }, z, it, pr, gd] = await Promise.all([
         supabase.from('projects').select('*').eq('id', pid).single(),
         getZones(), getItemsForProject(pid), getProgress(pid), getGanttDates(pid),

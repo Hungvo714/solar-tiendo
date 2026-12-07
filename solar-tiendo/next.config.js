@@ -11,7 +11,7 @@ const nextConfig = {
   async headers() {
     const noStore = [{ key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' }]
     const pages = ['/', '/login', '/register', '/pending', '/forgot-password', '/reset-password', '/account',
-      '/projects', '/users', '/items', '/dashboard', '/progress', '/gantt', '/report']
+      '/projects', '/users', '/items', '/dashboard', '/progress', '/gantt', '/report', '/purchase']
     return [
       { source: '/view/:id', headers: noStore },              // link CĐT
       ...pages.map(source => ({ source, headers: noStore })),

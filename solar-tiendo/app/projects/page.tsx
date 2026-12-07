@@ -9,7 +9,7 @@ type Project = {
   id: string; name: string; client: string; contractor: string
   start_date: string; total_days: number; role?: string; share_token?: string
 }
-type Member = { user_id: string; role: string; email?: string|null; full_name?: string|null }
+type Member = { user_id: string; role: string; module?: string; email?: string|null; full_name?: string|null }
 
 export default function ProjectsPage() {
   const [projects,  setProjects]  = useState<Project[]>([])
@@ -31,6 +31,7 @@ export default function ProjectsPage() {
   const [newEmail,  setNewEmail]  = useState('')
   const [newPass,   setNewPass]   = useState('')
   const [newRole,   setNewRole]   = useState('editor')
+  const [newModule, setNewModule] = useState('thicong')
   const [addingMember, setAddingMember] = useState(false)
   const [myUserId,  setMyUserId]  = useState<string|null>(null)
   const [isAdmin,   setIsAdmin]   = useState(false)
@@ -54,13 +55,13 @@ export default function ProjectsPage() {
 
       const { data, error } = await supabase
         .from('project_members')
-        .select('role, projects(*)')
+        .select('role, module, projects(*)')
         .eq('user_id', user.id)
 
       if (error) { console.error(error); setLoading(false); return }
 
       const list = ((data ?? []) as any[]).map(r => ({
-        ...r.projects, role: r.role
+        ...r.projects, role: r.role, module: r.module ?? 'thicong'
       })).filter(Boolean)
       setProjects(list)
       
@@ -240,11 +241,11 @@ export default function ProjectsPage() {
         // User đã tồn tại - add vào dự án
         userId = existingId as string
         const { error: upsertErr } = await supabase.from('project_members').upsert({
-          project_id: pid, user_id: userId, role: newRole
+          project_id: pid, user_id: userId, role: newRole, module: newModule
         }, { onConflict: 'project_id,user_id' })
         if (upsertErr) { alert('Lỗi: ' + upsertErr.message); return }
-        alert(`✅ Đã thêm ${newEmail} vào dự án!\nRole: ${newRole}`)
-        setNewEmail(''); setNewPass(''); setNewRole('editor')
+        alert(`✅ Đã thêm ${newEmail} vào dự án!\nRole: ${newRole} · ${newModule === 'muahang' ? 'Mua hàng' : 'Thi công'}`)
+        setNewEmail(''); setNewPass(''); setNewRole('editor'); setNewModule('thicong')
         loadMembers(pid)
         return
       } else {
@@ -263,7 +264,7 @@ export default function ProjectsPage() {
         const res = await fetch('/api/admin/users', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
-          body: JSON.stringify({ action: 'create', email: newEmail.trim(), password: pass, projectId: pid, role: newRole }),
+          body: JSON.stringify({ action: 'create', email: newEmail.trim(), password: pass, projectId: pid, role: newRole, module: newModule }),
         })
         const json = await res.json().catch(() => ({}))
         if (!res.ok) { alert('Lỗi tạo tài khoản: ' + (json.error ?? res.statusText)); return }
@@ -272,11 +273,17 @@ export default function ProjectsPage() {
         const displayPass = newPass || pass
         setNewUserInfo({ email: newEmail, pass: displayPass })
       }
-      setNewEmail(''); setNewPass(''); setNewRole('editor')
+      setNewEmail(''); setNewPass(''); setNewRole('editor'); setNewModule('thicong')
       loadMembers(pid)
     } finally {
       setAddingMember(false)
     }
+  }
+
+  async function changeModule(pid: string, uid: string, module: string) {
+    const { error } = await supabase.from('project_members').update({ module }).eq('project_id', pid).eq('user_id', uid)
+    if (error) alert('Lỗi: ' + error.message)
+    loadMembers(pid)
   }
 
   async function changeRole(pid: string, uid: string, role: string) {
@@ -629,15 +636,26 @@ export default function ProjectsPage() {
 
                   {/* Buttons */}
                   <div style={{ display:'flex', gap:6, flexWrap:'wrap', marginBottom:8 }}>
-                    <button onClick={() => window.location.href=`/dashboard?project=${proj.id}`}
-                      style={{ ...S.btn('#F5A623','#0d1b3e'), flex:1 }}>
-                      📊 Vào dự án
-                    </button>
-                    <button onClick={() => copyLink(proj)}
+                    {(() => {
+                      const buyOnly = !isSuper && !isAdmin && (proj as any).module === 'muahang'
+                      return (<>
+                        <button onClick={() => window.location.href = buyOnly ? `/purchase?project=${proj.id}` : `/dashboard?project=${proj.id}`}
+                          style={{ ...S.btn('#F5A623','#0d1b3e'), flex:1 }}>
+                          {buyOnly ? '🛒 Vào mua hàng' : '📊 Vào dự án'}
+                        </button>
+                        {(isAdmin || isSuper) && (
+                          <button onClick={() => window.location.href=`/purchase?project=${proj.id}`}
+                            style={S.btn('#0e7c6b22','#34d399','#0e7c6b')}>
+                            🛒 Mua hàng
+                          </button>
+                        )}
+                      </>)
+                    })()}
+                    {!(!isSuper && !isAdmin && (proj as any).module === 'muahang') && <button onClick={() => copyLink(proj)}
                       style={S.btn(copied===proj.id?'#276221':'#17375E22',
                         copied===proj.id?'#fff':'#60a5fa', '#2E75B6')}>
                       {copied===proj.id ? '✅ Đã copy!' : '🔗 Link CĐT'}
-                    </button>
+                    </button>}
                     {isAdmin && (
                       <button onClick={() => showMembers===proj.id ? setShowMembers(null) : loadMembers(proj.id)}
                         style={S.btn('#4A235A22','#c084fc','#7030A0')}>
@@ -667,7 +685,7 @@ export default function ProjectsPage() {
                   </div>
 
                   {/* Link preview */}
-                  <div style={{ padding:'6px 10px', background:'#ffffff06', borderRadius:7,
+                  {!(!isSuper && !isAdmin && (proj as any).module === 'muahang') && <div style={{ padding:'6px 10px', background:'#ffffff06', borderRadius:7,
                     fontSize:10, color:'#8899bb', fontFamily:'monospace', wordBreak:'break-all' as any }}>
                     🔗 {shareUrl(proj)}
                     {isSuper && (
@@ -677,7 +695,7 @@ export default function ProjectsPage() {
                         🔄 Đổi link
                       </button>
                     )}
-                  </div>
+                  </div>}
 
                   {/* Members Panel */}
                   {showMembers === proj.id && (
@@ -708,6 +726,15 @@ export default function ProjectsPage() {
                             <option value="admin">Admin</option>
                             <option value="editor">Editor</option>
                             <option value="viewer">Viewer</option>
+                          </select>
+                          <select value={m.module ?? 'thicong'} title="Phân hệ: Thi công / Mua hàng (Admin thấy cả hai)"
+                            onChange={e => changeModule(proj.id, m.user_id, e.target.value)}
+                            disabled={m.user_id === myUserId || m.role === 'admin'}
+                            style={{ background:'#0a0f1e', border:'1px solid #ffffff20',
+                              borderRadius:5, padding:'4px 6px', color: (m.module === 'muahang' && m.role !== 'admin') ? '#34d399' : '#e8eaf0',
+                              fontSize:11, cursor:'pointer' }}>
+                            <option value="thicong">🏗 Thi công</option>
+                            <option value="muahang">🛒 Mua hàng</option>
                           </select>
                           {m.user_id !== myUserId && (
                             <button onClick={() => removeMember(proj.id, m.user_id)}
@@ -742,6 +769,11 @@ export default function ProjectsPage() {
                             <option value="viewer">👁 Viewer — chỉ xem</option>
                             <option value="admin">👑 Admin — toàn quyền</option>
                           </select>
+                          <select value={newModule} onChange={e => setNewModule(e.target.value)}
+                            style={{ ...S.inp, width:'auto' }} disabled={newRole === 'admin'}>
+                            <option value="thicong">🏗 Thi công</option>
+                            <option value="muahang">🛒 Mua hàng</option>
+                          </select>
                           <button onClick={() => addMember(proj.id)} disabled={addingMember}
                             style={S.btn('#375623','#fff')}>
                             {addingMember ? '⏳' : '✓ Thêm'}
@@ -749,6 +781,7 @@ export default function ProjectsPage() {
                         </div>
                         <div style={{ fontSize:10, color:'#8899bb', marginTop:6 }}>
                           💡 Gửi email + mật khẩu cho thành viên để họ đăng nhập.
+                          Phân hệ <b>Mua hàng</b> chỉ thấy phần mua hàng; <b>Thi công</b> chỉ thấy tiến độ thi công; Admin thấy cả hai.
                         </div>
                       </div>
                     </div>

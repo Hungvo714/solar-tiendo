@@ -1,0 +1,10 @@
+-- 18. Phân hệ Mua hàng — đợt 1 (07/12/2026)
+-- migration material_items_three_steps: mọi hạng mục vật tư (nhóm A) còn 3 bước:
+--   Đặt hàng (5) → Giao hàng (15) → Kiểm tra & nhập hàng (80); bước giữa đã tick gộp vào "Giao hàng".
+--   Sao lưu: backups.steps_a_20261207, backups.progress_a_20261207
+-- migration member_module_thicong_muahang:
+--   project_members.module ('thicong' | 'muahang'); admin dự án thấy cả hai.
+--   is_project_member / is_project_editor chỉ tính thành viên thi công (hoặc admin);
+--   is_purchase_member / is_purchase_editor cho phân hệ mua hàng.
+--   progress / gantt_dates: đọc theo is_project_member; mua hàng chỉ đọc ngày của vật tư.
+--   sub_items: chỉ mua hàng (hoặc admin) được ghi; thi công chỉ xem.
