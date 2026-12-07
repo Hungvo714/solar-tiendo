@@ -1,0 +1,8 @@
+-- 17. Trạng thái dự án (đúng / trễ tiến độ) trên link CĐT
+-- get_shared_project trả thêm 'deps' (điều kiện liên quan) để link CĐT tính COD dự kiến
+-- và kế hoạch bắt kịp tiến độ (lib/status.ts). Đã áp dụng qua migration shared_project_include_deps.
+-- Phần thêm vào jsonb_build_object:
+--   'deps', coalesce((select jsonb_agg(jsonb_build_object(
+--             'item_id', d.item_id, 'depends_on_item_id', d.depends_on_item_id,
+--             'lag_days', coalesce(d.lag_days, 0), 'same_day', coalesce(d.same_day, false)))
+--             from public.project_item_dependencies d where d.project_id = pr.id), '[]'::jsonb),

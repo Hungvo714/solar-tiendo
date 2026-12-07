@@ -9,6 +9,8 @@ import { getItemsForProject, getSubItems, getZones, getProgress, getGanttDates, 
 import type { QtyLog } from '@/lib/queries'
 import { QtyReport, buildQtyRows } from '@/components/Qty'
 import OrderReport from '@/components/OrderReport'
+import { computeProjectStatus } from '@/lib/status'
+import { statusText, RecoveryPlan } from '@/components/ProjectStatus'
 import { orderInfo } from '@/lib/order'
 
 const TABS = [
@@ -210,6 +212,8 @@ export default function ReportPage() {
   const today = new Date().toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric'})
   const { startDate: projStart, endDate: projEnd, totalDays: projTotal,
           elapsedDays: projElapsed } = getProjectDates(items as any[], ganttMap)
+  const pStatus = computeProjectStatus(items as any[], progressMap as any, ganttMap as any, deps)
+  const pst = statusText(pStatus)
 
   const printStyle = `
     @media print {
@@ -323,6 +327,13 @@ export default function ReportPage() {
                       📅 {new Date(projStart).toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric'})}
                       {projEnd && ` → ${new Date(projEnd).toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric'})}`}
                       {projEnd && ` (${projTotal} ngày)`}
+                    </div>
+                  )}
+                  {pst && (
+                    <div style={{ fontSize:11, color:'#8899bb', marginTop:2 }}>
+                      Trạng thái: <b style={{ color: pst.color }}>{pst.icon} {pst.text}</b>
+                      {pStatus.state === 'late' && pStatus.forecastEnd &&
+                        <span> · dự kiến hoàn thành {pStatus.forecastEnd.split('-').reverse().join('/')}</span>}
                     </div>
                   )}
                   {reporter && <div style={{ fontSize:11, color:'#8899bb' }}>Người lập: {reporter}</div>}
@@ -481,6 +492,7 @@ export default function ReportPage() {
             </div>
 
             {/* Khối lượng thi công: năng suất, dự báo ngày xong, cảnh báo trễ */}
+            <RecoveryPlan status={pStatus} light={printMode} />
             <QtyReport rows={buildQtyRows(items as any[], qtyLogs, ganttMap as any, subById)} light={printMode} />
 
             {/* Đặt hàng vật tư: trễ kế hoạch + kế hoạch tuần tới */}

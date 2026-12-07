@@ -4,9 +4,11 @@ import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { itemPct, zonePct, totalPct, fp, statusOf, elapsedDays, getProjectDates } from '@/lib/calc'
 import type { Item, Progress, Zone, GanttDate, Project } from '@/lib/supabase'
-import { getItemsForProject, getZones, getProgress, getGanttDates, getQtyLogs, getSubItemsById } from '@/lib/queries'
+import { getItemsForProject, getZones, getProgress, getGanttDates, getQtyLogs, getSubItemsById, getProjectDependencies } from '@/lib/queries'
 import type { QtyLog } from '@/lib/queries'
 import { QtyReport, buildQtyRows } from '@/components/Qty'
+import { computeProjectStatus } from '@/lib/status'
+import { statusText, RecoveryPlan } from '@/components/ProjectStatus'
 
 const TABS = [
   { path:'/dashboard', icon:'ti-layout-dashboard', label:'Tổng quan' },
@@ -25,6 +27,7 @@ export default function DashboardPage() {
   const [projectId,   setProjectId]   = useState('')
   const [qtyLogs,     setQtyLogs]     = useState<QtyLog[]>([])
   const [subById,     setSubById]     = useState<Record<string, any>>({})
+  const [deps,        setDeps]        = useState<any[]>([])
 
   useEffect(() => {
     const pid = new URLSearchParams(window.location.search).get('project') || ''
@@ -44,6 +47,7 @@ export default function DashboardPage() {
       const gm: Record<string, any> = {}
       for (const g of gd) gm[(g as any).item_id] = g
       setGanttMap(gm)
+      setDeps(await getProjectDependencies(pid, it as any[]))
       setLoading(false)
     }
     load()
@@ -62,6 +66,8 @@ export default function DashboardPage() {
 
   const tp    = totalPct(items, progressMap)
   const { elapsedDays: el, totalDays: total } = getProjectDates(items as any[], ganttMap)
+  const pStatus = computeProjectStatus(items as any[], progressMap as any, ganttMap, deps)
+  const pst = statusText(pStatus)
   const today = new Date().toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric'})
   const circ  = 2*Math.PI*22, dash = circ*tp
 
@@ -132,6 +138,17 @@ export default function DashboardPage() {
           <span>📅 Cập nhật: {today}</span>
           <span>⏱ Ngày {el}/{total} — còn {total-el} ngày</span>
         </div>
+        {pst && (
+          <div style={{ fontSize:12, padding:'8px 12px', borderRadius:8, marginBottom:12,
+            background:`${pst.color}14`, border:`1px solid ${pst.color}44`, color:'#c8d8f0' }}>
+            Trạng thái dự án: <b style={{ color:pst.color }}>{pst.icon} {pst.text}</b>
+            {pStatus.state === 'late' && pStatus.forecastEnd &&
+              <span style={{ color:'#8899bb' }}> · dự kiến hoàn thành {pStatus.forecastEnd.split('-').reverse().join('/')}</span>}
+            {pStatus.state === 'on' && pStatus.lateItems > 0 &&
+              <div style={{ fontSize:10, color:'#fbbf24', marginTop:2 }}>{pStatus.summary}</div>}
+          </div>
+        )}
+        <RecoveryPlan status={pStatus} />
 
         {/* KPI Grid */}
         <div style={{ display:'grid', gridTemplateColumns:'repeat(2,1fr)', gap:8, marginBottom:16 }}>

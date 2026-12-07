@@ -5,6 +5,8 @@ import { supabase } from '@/lib/supabase'
 import { itemPct, zonePct, totalPct, fp, statusOf, elapsedDays, getProjectDates } from '@/lib/calc'
 import type { Item, Progress, Zone, GanttDate, Project } from '@/lib/supabase'
 import { getZones, numberItems } from '@/lib/queries'
+import { computeProjectStatus } from '@/lib/status'
+import { StatusField, RecoveryPlan } from '@/components/ProjectStatus'
 
 export default function PublicViewPage() {
   const [project,     setProject]     = useState<Project | null>(null)
@@ -15,6 +17,7 @@ export default function PublicViewPage() {
   const [loading,     setLoading]     = useState(true)
   const [notFound,    setNotFound]    = useState(false)
   const [netError,    setNetError]    = useState(false)
+  const [deps,        setDeps]        = useState<any[]>([])
 
   useEffect(() => {
     const parts = window.location.pathname.split('/')
@@ -48,6 +51,9 @@ export default function PublicViewPage() {
       const gm: Record<string, GanttDate> = {}
       for (const g of gd) gm[(g as GanttDate).item_id] = g as GanttDate
       setGanttMap(gm)
+      // Điều kiện liên quan (chỉ giữ giữa các mục đang hiển thị)
+      const ids = new Set((it as any[]).map(x => x.id))
+      setDeps((((shared as any).deps ?? []) as any[]).filter(d => ids.has(d.item_id) && ids.has(d.depends_on_item_id)))
       setLoading(false)
     }
     load()
@@ -119,6 +125,7 @@ export default function PublicViewPage() {
   })
 
   const circ = 2*Math.PI*26, dash = circ*tp
+  const pStatus = computeProjectStatus(items as any[], progressMap, ganttMap, deps)
 
   return (
     <div style={{ minHeight:'100vh', background:'#0a0f1e', color:'#e8eaf0',
@@ -249,9 +256,12 @@ export default function PublicViewPage() {
                   </div>
                 </div>
               )}
+              <StatusField status={pStatus} />
             </div>
           </div>
         </div>
+
+        <RecoveryPlan status={pStatus} />
 
         {/* KPI 4 khu vực */}
         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, marginBottom:12 }}>
