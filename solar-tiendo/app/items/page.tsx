@@ -426,7 +426,7 @@ function StepsModal({ item, busy, onClose, onSave }: {
   const submit = () => {
     if (live.length === 0) { alert('Hạng mục phải còn ít nhất 1 bước'); return }
     if (live.some(x => !x.name.trim())) { alert('Có bước chưa có tên'); return }
-    onSave(list.map(x => ({ ...x, name: x.name.trim(), weight: Math.max(1, Number(x.weight) || 1) })))
+    onSave(list.map(x => ({ ...x, name: x.name.trim(), weight: Math.max(0, Number(x.weight) || 0) })))
   }
   return (
     <Modal title={`📝 Các bước — mục #${item.no}`} onClose={onClose}>
@@ -454,8 +454,8 @@ function StepsModal({ item, busy, onClose, onSave }: {
                 {x.delete ? ' · sẽ xoá' : x.hidden ? ' · đang ẩn' : ''}
               </div>
             </div>
-            <input type="number" min={1} value={x.weight} disabled={off} title="Trọng số bước"
-              onChange={e => set(i, { weight: parseInt(e.target.value) || 1 })} style={{ ...inp, width:60 }}/>
+            <input type="number" min={0} value={x.weight} disabled={off} title="Trọng số bước"
+              onChange={e => set(i, { weight: Math.max(0, parseInt(e.target.value) || 0) })} style={{ ...inp, width:60 }}/>
             <span style={{ width:34, fontSize:10, color:C.mute, textAlign:'right' }}>{share != null ? share + '%' : ''}</span>
             {off ? (
               <button onClick={() => set(i, { hidden: false, delete: false })} style={btn('#375623', '#fff')}>↩</button>
@@ -577,7 +577,7 @@ function ItemModal({ zones, items, busy, edit, onClose, onSave }: {
           <div key={i} style={{ display:'flex', gap:6, marginBottom:5, alignItems:'center' }}>
             <span style={{ width:18, fontSize:11, color:C.mute, textAlign:'right' }}>{i + 1}.</span>
             <input value={s.name} onChange={e => setStep(i, { name: e.target.value })} placeholder="Tên bước" style={{ ...inp, flex:1 }}/>
-            <input type="number" min={1} value={s.weight} onChange={e => setStep(i, { weight: parseInt(e.target.value) || 1 })}
+            <input type="number" min={0} value={s.weight} onChange={e => setStep(i, { weight: Math.max(0, parseInt(e.target.value) || 0) })}
               title="Trọng số bước" style={{ ...inp, width:64 }}/>
             <button onClick={() => { setTouchedSteps(true); setSteps(prev => prev.filter((_, j) => j !== i)) }}
               disabled={steps.length <= 1} style={btn('#FF444415', '#FF8888')}>✕</button>
